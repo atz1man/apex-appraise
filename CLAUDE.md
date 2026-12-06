@@ -32,7 +32,7 @@ memory, or commits between the two.
 - `pnpm install && pnpm db:push && pnpm seed && pnpm dev` — full local start.
 - `pnpm --filter @apex/appraisal-engine test` — engine tests (319; golden Bournemouth fixture
   locked to the penny — GDV £4,278,000, residual £406,711.36, PoC 25%).
-- `cd apps/api && npx vitest run` — API tests (1557). See the container gotcha below before
+- `cd apps/api && npx vitest run` — API tests (1562). See the container gotcha below before
   trusting a green run.
 - `cd apps/web && npx vitest run` — web unit tests (435): the pure decision modules in
   `src/lib` (words, report-dates, valuation-confidence, situation, oneEngine, exportXlsx,
@@ -702,6 +702,37 @@ the point, so read the failure rather than adding an exemption.
   DNS rebinding without changing Host, TLS SNI or certificate verification. DNS
   failure at connection time fails closed. `outbound-connection.test.ts` drives a
   public preflight followed by private socket resolution through real fetch.
+- **A credential this product hands to an OUTSIDER does not land in the fault log**
+  (`errors.test.ts` + a guard in `raw-route-sweep.test.ts`). `errors.ts` redacts the message
+  and the stack, and `normalisePath` folds id-shaped path segments — its own comment names
+  the sharp case, `/terms/<48-hex signing token>`, "arriving through a door redaction does
+  not watch". `ID_SEGMENT` recognises what this app MINTS (a cuid, a UUID, a hex run, a
+  number) and not what it HANDS OUT: `newShareToken` is `randomBytes(32).toString('base64url')`,
+  43 characters of `A-Za-z0-9_-`. Measured through the real function:
+  `/shared/<token>.pdf` was stored verbatim. That token serves a signed valuation to anyone
+  holding it — `ReportShare`'s own comment calls the PDF-only surface "the whole security
+  design" — and `/shared/:token.pdf` is the route most likely to arrive here, since it renders
+  under a 60-second deadline with a capacity limit and a browser that can fail to close, so a
+  5xx from it is designed for rather than a surprise. The privacy notice (`Legal.tsx`) tells a
+  firm that "anything resembling a credential … is stripped before a fault is written down",
+  and for the one credential this product gives an outsider it was not — in the table
+  `errors.ts` says is "read by more people than the database is, exported into tickets, and
+  pasted into chats". BOTH reasons the function exists failed on that one route: because every
+  share token is unique, a renderer failing for twenty lenders wrote twenty ROWS rather than
+  incrementing one, evicting real faults from a 500-row table, which is exactly the eviction
+  the paragraph above it describes. An opaque segment of 20+ characters folds now, with the
+  extension taken off first (`/shared/<token>.pdf` is ONE segment) and kept in the output, so
+  `/shared/:id.pdf` still says which route it was. LENGTH, not entropy: every literal segment
+  this app declares is at most 14 characters (`billing_portal`), so 20 leaves margin with no
+  guess about how random a string looks. That margin is MEASURED rather than remembered —
+  the guard drives `normalisePath` over the real raw routes and the browser's route table and
+  fails if any declared route folds, so adding `/organisation-settings` fails there instead of
+  quietly turning that route into `:id` in the one log that says what is broken. Its first
+  version held its own `LIMIT = 20` and compared lengths to it, which tested its own constant:
+  lowering the real rule to 10 passed all twenty tests. Five mutants, four killed and the fifth
+  recorded as a legitimate value rather than contrived against — a threshold of 15 still clears
+  every route and still folds a token, so the claim is "no declared route folds", never "the
+  number is 20".
 - `security.ts` batch rule — the rate limiter counts REQUESTS and tRPC batching puts many
   operations in one, so the 10/min `auth` budget was 10 BATCHES/min. Measured: one request
   carrying 60 logins was accepted whole and counted once; at maxParamLength 5000 a single

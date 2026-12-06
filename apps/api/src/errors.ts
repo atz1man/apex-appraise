@@ -57,10 +57,55 @@ export function redact(text: string): string {
 const ID_SEGMENT =
   /^(?:c[a-z0-9]{20,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,}|\d+)$/i;
 
+/**
+ * The shapes above are the ids this app MINTS; this is the one it HANDS OUT.
+ *
+ * `ID_SEGMENT` recognises a cuid, a UUID, a hex run and a number — so
+ * `/terms/<48-hex signing token>`, the case named above, folds. A report share
+ * token does not: `newShareToken` is `randomBytes(32).toString('base64url')`,
+ * 43 characters of `A-Za-z0-9_-`, which is not hex, not a cuid and not a
+ * number. Measured before this existed, through the real function:
+ *
+ *     /shared/<token>.pdf  ->  /shared/fHwiYYWi87bYma86AhLre9hoMhc4OBxTes95HqcwXPk.pdf
+ *
+ * Both reasons this function exists failed on that one route at once, and it is
+ * the route most likely to reach here: `/shared/:token.pdf` renders a PDF with
+ * a 60-second deadline, a capacity limit and a browser that can fail to close,
+ * so a 5xx from it is a designed-for outcome rather than a surprise. The token
+ * is a LIVE credential that serves a signed valuation to anyone holding it, and
+ * `redact` never sees it, because redaction reads the message and the stack
+ * while this arrives in the path. The privacy notice tells a firm that
+ * "anything resembling a credential … is stripped before a fault is written
+ * down"; for the one credential this product gives to an outsider, it was not.
+ * And because every share token is unique, a renderer failing for twenty
+ * lenders wrote twenty ROWS rather than incrementing one, evicting real faults
+ * from a 500-row table — the exact failure the paragraph above describes.
+ *
+ * LENGTH, not entropy. Every literal path segment this app declares, across the
+ * raw routes and the browser's route table, is at most 14 characters
+ * (`billing_portal`); 20 leaves margin without needing a guess about how random
+ * a string looks, and `route-segment-length` in `errors.test.ts` fails if a
+ * route is ever declared that would be folded by mistake. The cost of being
+ * wrong in that direction is a fault log that reads `:id` where it could have
+ * read a word — against storing somebody's credential, which is the trade this
+ * whole module is written around.
+ */
+const OPAQUE_SEGMENT = /^[A-Za-z0-9_-]{20,}$/;
+
+/** `/shared/<token>.pdf` is ONE segment, so the extension comes off first. */
+const WITH_EXTENSION = /^(.*?)(\.[A-Za-z0-9]{1,8})$/;
+
 export function normalisePath(path: string): string {
   return path
     .split('/')
-    .map((segment) => (ID_SEGMENT.test(segment) ? ':id' : segment))
+    .map((segment) => {
+      const m = WITH_EXTENSION.exec(segment);
+      const stem = m ? m[1]! : segment;
+      // kept, because `/shared/:id.pdf` tells a reader which route this was and
+      // keeps two routes over one id shape from folding into each other
+      const ext = m ? m[2]! : '';
+      return ID_SEGMENT.test(stem) || OPAQUE_SEGMENT.test(stem) ? `:id${ext}` : segment;
+    })
     .join('/');
 }
 

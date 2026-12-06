@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { captureError, httpCapturePayload, redact, trpcCapturePayload } from '../src/errors.js';
+import { newShareToken } from '../src/share.js';
+import { normalisePath } from '../src/errors.js';
 import { callerFor, makeTenant, prisma, resetDatabase, type Tenant } from './harness.js';
 
 let T: Tenant;
@@ -97,6 +99,52 @@ describe('capture', () => {
     expect(folded).toHaveLength(1);
     expect(folded[0]!.path).toBe('/deal/:id/report');
     expect(folded[0]!.count).toBe(2);
+  });
+
+  /**
+   * The credential this product hands to an OUTSIDER.
+   *
+   * The case above pins `/terms/<48-hex>`, which folds because it is hex. A
+   * report share token is `randomBytes(32).toString('base64url')` — 43
+   * characters of `A-Za-z0-9_-`, not hex, not a cuid, not a number — so it did
+   * not, and the assertion above ("no token is stored") was true of the shape it
+   * tested and false of the rule it stated. Measured through the real function
+   * before the fix: `/shared/<token>.pdf` was stored verbatim.
+   *
+   * It is also the route most likely to arrive here. `/shared/:token.pdf`
+   * renders a PDF under a 60-second deadline with a capacity limit and a
+   * browser that can fail to close, so a 5xx from it is designed for. The token
+   * serves a signed valuation to anyone holding it, and `redact` cannot help:
+   * it reads the message and the stack, and this arrives in the path.
+   */
+  it('folds a report share token, which is base64url rather than hex', async () => {
+    const { token } = newShareToken();
+    expect(token, 'the shape this test exists for').toMatch(/^[A-Za-z0-9_-]{40,}$/);
+    await captureError(prisma, {
+      method: 'GET',
+      path: `/shared/${token}.pdf`,
+      statusCode: 500,
+      message: 'shared report render failed',
+    });
+    const row = await prisma.errorEvent.findFirstOrThrow({ where: { message: 'shared report render failed' } });
+    expect(row.path).not.toContain(token);
+    // the extension is kept: it says which route this was
+    expect(row.path).toBe('/shared/:id.pdf');
+  });
+
+  /** And the eviction half: twenty lenders' links are one fault, not twenty rows. */
+  it('folds every share token to the same row, so a broken renderer cannot evict real faults', async () => {
+    for (let i = 0; i < 3; i += 1) {
+      await captureError(prisma, {
+        method: 'GET',
+        path: `/shared/${newShareToken().token}.pdf`,
+        statusCode: 500,
+        message: 'renderer out of capacity',
+      });
+    }
+    const rows = await prisma.errorEvent.findMany({ where: { message: 'renderer out of capacity' } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.count).toBe(3);
   });
 
   it('never throws, whatever it is handed', async () => {
