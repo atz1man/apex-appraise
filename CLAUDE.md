@@ -32,7 +32,7 @@ memory, or commits between the two.
 - `pnpm install && pnpm db:push && pnpm seed && pnpm dev` — full local start.
 - `pnpm --filter @apex/appraisal-engine test` — engine tests (319; golden Bournemouth fixture
   locked to the penny — GDV £4,278,000, residual £406,711.36, PoC 25%).
-- `cd apps/api && npx vitest run` — API tests (1562). See the container gotcha below before
+- `cd apps/api && npx vitest run` — API tests (1583). See the container gotcha below before
   trusting a green run.
 - `cd apps/web && npx vitest run` — web unit tests (435): the pure decision modules in
   `src/lib` (words, report-dates, valuation-confidence, situation, oneEngine, exportXlsx,
@@ -1373,6 +1373,45 @@ the point, so read the failure rather than adding an exemption.
   behaves like `'profit'` — so a test named "holds for a fixed land price too" covered a third
   mode that does not exist. `pnpm --filter @apex/appraisal-engine lint` runs in CI before the
   golden tests.
+- **The schema walker is in one place, because the way it fails is silence**
+  (`apps/api/test/zod-shape.ts` + `zod-shape.test.ts`). `zod` was pinned below 4.6.6, where
+  GHSA-mrhx-c7xc-m3w5 — memory exhaustion validating oversized constrained collections — is a
+  denial of service against a server that parses every mutation's input with it, and the
+  advisory is why `pnpm audit --prod --audit-level high` failed CI for every open branch, before
+  a single test ran. The patch exists only at 4.x, so closing it was a major upgrade; MEASURED
+  rather than assumed, the API surface this product uses is narrow (string, number, object,
+  array, enum, boolean, literal, union, record, unknown — no `nativeEnum`, no `errorMap`, no
+  `required_error`, no `ZodError` handling, no `deepPartial`), and the whole upgrade came to two
+  `z.record` calls needing their key schema, one `z.partialRecord`, three `.prefault`s and the
+  walker below. Two of those are substantive and neither is churn. `zAssumptionOrigins` is
+  `partialRecord` now because zod 4 makes an enum-keyed `record` EXHAUSTIVE: the hand-written
+  `AssumptionOrigins` has always been a `Partial<Record<…>>` and the schema's own comment says
+  absence means unknown, so zod 3 inferred a full `Record` over a schema that never required the
+  keys — the upgrade surfaced a type the code was already working around. And `.default({})` on
+  an object whose fields carry their own defaults is NOT the same thing in zod 4: `.default()
+  short-circuits`, returning the literal value unparsed, so `{}` stays `{}`, the inner
+  `.default(200)` never runs and `org.auditLog` would have read `input.limit` as `undefined` —
+  `take: undefined`, which is not a cap but the largest table in this product. `.prefault({})` is
+  zod 4's name for the old meaning. Nothing drove those three procedures with the argument
+  OMITTED, which is the call the panels actually make, so `omitted-input-page.test.ts` does; its
+  own first version seeded 30 rows against a cap of 200 and the mutant survived it, with the
+  caveat written into the case, which is this repo's "reads as coverage" failure exactly.
+  THE WALKER is the part worth a module. Three load-bearing sweeps read zod's internals —
+  `isolation-sweep` (every procedure refuses another firm's ids, and its own audit of every
+  id-shaped field the router accepts), `lost-update-sweep` and `deal-details` — and zod 4
+  renamed every name they used: `_def.typeName === 'ZodObject'` is `_def.type === 'object'`,
+  `_def.shape()` is an object, `ZodEffects`/`_def.schema` is a `pipe`/`_def.in`, a refinement no
+  longer wraps at all, and an array's element moved off `_def.type`, which now holds the KIND.
+  That last one is the reason for the file: a walker still reading `def.type` for an element gets
+  the string `'array'`, which has no `_def`, so it does not throw — it stops descending, and a
+  sweep that stops descending reports that it found nothing wrong. The floors those sweeps
+  already keep (>400 calls swept, >40 procedures naming a row) are what catch total vacuity;
+  this keeps the knowledge they measure in one place rather than four, and has its own planted
+  schemas for the two cases a floor cannot see — a node kind no sweep's fixtures contain, and a
+  wrapper nested in another (`z.string().default('x').optional()`, which one unwrap stops short
+  of). Three mutants recorded: the element read from `_def.type` (killed by the id-field audit,
+  which loses an id nested in an array), `prefault` dropped from the wrapper set, and
+  `.prefault({})` put back to `.default({})` (killed only once the fixture seeded past the cap).
 - `nullable-figure-sweep` (same directory) — a figure the engine types `number | null`
   is never `??`-defaulted to a number by any consumer. The null IS the engine's answer
   (`rocAtAsking` is null when nobody named an asking price; `projIrr` when the cashflows

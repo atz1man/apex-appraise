@@ -1638,7 +1638,7 @@ export const integrationsRouter = router({
     .input(
       z.object({
         provider: z.enum(['EPC Register', 'Companies House']),
-        fields: z.record(z.string().min(1).max(300)),
+        fields: z.record(z.string(), z.string().min(1).max(300)),
       }),
     )
     .mutation(async ({ ctx, input }) => {

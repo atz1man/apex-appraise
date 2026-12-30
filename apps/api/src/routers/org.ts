@@ -837,7 +837,7 @@ export const orgRouter = router({
    * analyst has no way to act on either.
    */
   errors: adminProcedure
-    .input(z.object({ limit: z.number().int().min(1).max(200).default(50) }).default({}))
+    .input(z.object({ limit: z.number().int().min(1).max(200).default(50) }).prefault({}))
     .query(async ({ ctx, input }) => {
       const rows = await ctx.prisma.errorEvent.findMany({
         where: { OR: [{ orgId: ctx.principal.orgId }, { orgId: null }] },
@@ -1020,7 +1020,7 @@ export const orgRouter = router({
 
   /** Recent deliveries, so a failing integration can be diagnosed without us. */
   webhookDeliveries: adminProcedure
-    .input(z.object({ limit: z.number().int().min(1).max(100).default(25) }).default({}))
+    .input(z.object({ limit: z.number().int().min(1).max(100).default(25) }).prefault({}))
     .query(({ ctx, input }) =>
       ctx.prisma.webhookDelivery.findMany({
         where: { orgId: ctx.principal.orgId },
@@ -1390,7 +1390,7 @@ export const orgRouter = router({
    * newest first. Admin-only; feeds the Settings audit-log panel.
    */
   auditLog: adminProcedure
-    .input(z.object({ limit: z.number().int().min(1).max(500).default(200) }).default({}))
+    .input(z.object({ limit: z.number().int().min(1).max(500).default(200) }).prefault({}))
     .query(async ({ ctx, input }) => {
       const events = await ctx.prisma.activityEvent.findMany({
         where: { orgId: ctx.principal.orgId },

@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { kindOf, innerOf, shapeOf, elementOf, optionsOf, valueTypeOf, minLengthOf, formatOf, boundOf, enumValuesOf, literalValueOf } from './zod-shape.js';
 import { appRouter } from '../src/router.js';
 import { callerFor, makeTenant, prisma, resetDatabase, type Tenant } from './harness.js';
 
@@ -78,69 +79,62 @@ const procedures = () => (appRouter as unknown as { _def: { procedures: Record<s
 /** a value that satisfies a schema, so the call reaches its ownership check rather than zod */
 function sample(schema: z.ZodTypeAny, field = '', generic = ''): unknown {
   const def = (schema as unknown as { _def: Record<string, any> })._def;
-  const t = def.typeName as string;
-  switch (t) {
-    case 'ZodOptional':
+  switch (kindOf(schema)) {
+    case 'optional':
       // supply it anyway when it names a row — an optional id is still an id
-      return ID_FIELDS.has(field) ? sample(def.innerType, field, generic) : undefined;
-    case 'ZodNullable':
+      return ID_FIELDS.has(field) ? sample(innerOf(schema)!, field, generic) : undefined;
+    case 'nullable':
       // NOT the same as optional: the key is required, it is the value that may be null.
       // Omitting it is a zod error, and a zod error is a refusal for the wrong reason.
-      return ID_FIELDS.has(field) ? sample(def.innerType, field, generic) : null;
-    case 'ZodDefault':
-      return sample(def.innerType, field, generic);
-    case 'ZodEffects':
-      return sample(def.schema, field, generic);
-    case 'ZodObject': {
+      return ID_FIELDS.has(field) ? sample(innerOf(schema)!, field, generic) : null;
+    case 'default':
+    case 'prefault':
+    case 'pipe':
+      return sample(innerOf(schema)!, field, generic);
+    case 'object': {
       const out: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(def.shape() as Record<string, z.ZodTypeAny>)) {
+      for (const [k, v] of Object.entries(shapeOf(schema))) {
         const val = sample(v, k, generic);
         if (val !== undefined) out[k] = val;
       }
       return out;
     }
-    case 'ZodArray': {
+    case 'array': {
       // an array with a minimum has to be filled, or the call never reaches the ownership check
-      const min = (def.minLength?.value ?? 0) as number;
-      return Array.from({ length: min }, () => sample(def.type, field, generic));
+      return Array.from({ length: minLengthOf(schema) }, () => sample(elementOf(schema)!, field, generic));
     }
-    case 'ZodString': {
+    case 'string': {
       // `id` and a bare string name no particular model, so the caller decides which row to try
       if (field === 'id' || field === '') return generic || foreign.id;
       if (ID_FIELDS.has(field)) return foreign[field] ?? generic ?? foreign.id;
-      const checks = (def.checks ?? []) as Array<{ kind: string; value?: number; regex?: RegExp }>;
-      if (checks.some((c) => c.kind === 'email')) return 'sweep@example.test';
-      if (checks.some((c) => c.kind === 'url')) return 'https://example.test/hook';
-      const min = checks.find((c) => c.kind === 'min')?.value ?? 1;
-      return 'x'.repeat(Math.max(1, min));
+      if (formatOf(schema) === 'email') return 'sweep@example.test';
+      if (formatOf(schema) === 'url') return 'https://example.test/hook';
+      return 'x'.repeat(Math.max(1, minLengthOf(schema) || 1));
     }
-    case 'ZodNumber': {
-      const checks = (def.checks ?? []) as Array<{ kind: string; value?: number }>;
-      const min = checks.find((c) => c.kind === 'min')?.value;
-      const max = checks.find((c) => c.kind === 'max')?.value;
+    case 'number': {
+      const min = boundOf(schema, 'min');
+      const max = boundOf(schema, 'max');
       if (min != null && min > 0) return min;
       if (max != null && max < 1) return max;
       return 1;
     }
-    case 'ZodBoolean':
+    case 'boolean':
       return false;
-    case 'ZodDate':
+    case 'date':
       return new Date();
-    case 'ZodEnum':
-      return def.values[0];
-    case 'ZodNativeEnum':
-      return Object.values(def.values)[0];
-    case 'ZodLiteral':
-      return def.value;
-    case 'ZodUnion':
-      return sample(def.options[0], field, generic);
-    case 'ZodRecord':
+    case 'enum':
+      return enumValuesOf(schema)[0];
+    case 'literal':
+      return literalValueOf(schema);
+    case 'union':
+      return sample(optionsOf(schema)[0]!, field, generic);
+    case 'record':
       return {};
-    case 'ZodAny':
-    case 'ZodUnknown':
+    case 'any':
+    case 'unknown':
       return {};
-    case 'ZodVoid':
-    case 'ZodUndefined':
+    case 'void':
+    case 'undefined':
       return undefined;
     default:
       return undefined;
@@ -159,28 +153,22 @@ function sample(schema: z.ZodTypeAny, field = '', generic = ''): unknown {
  */
 function usesGenericId(schema: z.ZodTypeAny | undefined): boolean {
   if (!schema) return false;
-  const def = (schema as unknown as { _def: Record<string, any> })._def;
-  if (def.typeName === 'ZodString') return true;
-  if (def.typeName === 'ZodObject') return Object.keys(def.shape() as Record<string, unknown>).includes('id');
-  if (def.typeName === 'ZodOptional' || def.typeName === 'ZodNullable' || def.typeName === 'ZodDefault') {
-    return usesGenericId(def.innerType);
-  }
-  if (def.typeName === 'ZodEffects') return usesGenericId(def.schema);
+  if (kindOf(schema) === 'string') return true;
+  if (kindOf(schema) === 'object') return Object.keys(shapeOf(schema)).includes('id');
+  const inner = innerOf(schema);
+  if (inner) return usesGenericId(inner);
   return false;
 }
 
 /** does this procedure name a row at all? */
 function namesARow(schema: z.ZodTypeAny | undefined): boolean {
   if (!schema) return false;
-  const def = (schema as unknown as { _def: Record<string, any> })._def;
-  if (def.typeName === 'ZodString') return true; // a bare string input IS an id here
-  if (def.typeName === 'ZodObject') {
-    return Object.keys(def.shape() as Record<string, unknown>).some((k) => ID_FIELDS.has(k));
+  if (kindOf(schema) === 'string') return true; // a bare string input IS an id here
+  if (kindOf(schema) === 'object') {
+    return Object.keys(shapeOf(schema)).some((k) => ID_FIELDS.has(k));
   }
-  if (def.typeName === 'ZodOptional' || def.typeName === 'ZodNullable' || def.typeName === 'ZodDefault') {
-    return namesARow(def.innerType);
-  }
-  if (def.typeName === 'ZodEffects') return namesARow(def.schema);
+  const inner = innerOf(schema);
+  if (inner) return namesARow(inner);
   return false;
 }
 
@@ -355,28 +343,21 @@ describe('the sweep itself', () => {
     const seen = new Set<string>();
     const walk = (schema: z.ZodTypeAny | undefined) => {
       if (!schema) return;
-      const def = (schema as unknown as { _def: Record<string, any> })._def;
-      switch (def.typeName) {
-        case 'ZodObject':
-          for (const [k, v] of Object.entries(def.shape() as Record<string, z.ZodTypeAny>)) {
+      switch (kindOf(schema)) {
+        case 'object':
+          for (const [k, v] of Object.entries(shapeOf(schema))) {
             if (/^id$|Id$/.test(k)) seen.add(k);
             walk(v);
           }
           return;
-        case 'ZodOptional':
-        case 'ZodNullable':
-        case 'ZodDefault':
-          return walk(def.innerType);
-        case 'ZodEffects':
-          return walk(def.schema);
-        case 'ZodArray':
-          return walk(def.type);
-        case 'ZodUnion':
-          return (def.options as z.ZodTypeAny[]).forEach(walk);
-        case 'ZodRecord':
-          return walk(def.valueType);
+        case 'array':
+          return walk(elementOf(schema));
+        case 'union':
+          return optionsOf(schema).forEach(walk);
+        case 'record':
+          return walk(valueTypeOf(schema));
         default:
-          return;
+          return walk(innerOf(schema));
       }
     };
     for (const p of Object.values(procedures())) walk(p._def.inputs?.[0]);
