@@ -140,8 +140,22 @@ test('the field app offers no value the evidence has not produced', async ({ pag
   await page.getByRole('button', { name: /Start inspection|Continue inspection/ }).first().click();
   await reachValuation(page);
 
+  /**
+   * Wait for the screen to KNOW it has evidence before reading the box. The
+   * first version read the input the moment the screen appeared and passed
+   * locally and failed in CI, where `comparables.list` had not resolved yet —
+   * the opening figure cannot exist before the rate it is computed from does,
+   * so waiting for the evidence is part of stating the claim rather than a
+   * weakening of it. The confidence chip is the screen's own report of that:
+   * it reads "No evidence" until the summary arrives.
+   */
+  await expect(page.getByText(/No evidence confidence/i), 'the screen never saw the comparables').toHaveCount(0);
+  await expect
+    .poll(async () => (await box.inputValue()).replace(/[^0-9]/g, ''), {
+      message: 'the box offered nothing although the evidence supports a figure',
+    })
+    .not.toBe('');
   const offered = (await box.inputValue()).replace(/[^0-9]/g, '');
-  expect(offered, 'the box offered nothing although the evidence supports a figure').not.toBe('');
   /**
    * The supported rate across the net internal area — the comparable method, as
    * the engine derives it from this deal's own evidence. Within a pound of the
