@@ -41,7 +41,7 @@ memory, or commits between the two.
   why): in UTC or London a test asserting "30 June" passes whether or not the code pins a
   zone, so the guard would be decoration.
   A judgement worth testing at its boundaries gets lifted out of the component that cannot be.
-- `cd apps/web && npx playwright test` — e2e (231, incl. a both-theme WCAG contrast sweep; needs web 5273 + api 4100 running).
+- `cd apps/web && npx playwright test` — e2e (232, incl. a both-theme WCAG contrast sweep; needs web 5273 + api 4100 running).
 - `pnpm --filter @apex/mcp-server test` — MCP server tests (17), driven over a real
   in-memory transport with a real client rather than by calling the handlers: what can be
   wrong is the WIRING — a schema that will not accept what a model would sensibly send, a
@@ -1383,6 +1383,43 @@ the point, so read the failure rather than adding an exemption.
   context that made it meaningless. A first version asserted `varies` means 25 distinct values and
   failed on priced-land RoC at 24 — two cells coincide to the penny, which is a coincidence of one
   fixture and not the property being claimed; it asserts both AXES move.
+- **A bar drawn for a number is drawn AT that number** (`e2e/bar-fidelity.spec.ts`). This product
+  states a lot of figures as a fill inside a track — a share of a reconciled opinion, a weight on a
+  valuation approach, a cost package against its budget, a storage quota — and every track CLIPS,
+  which is what makes the failure silent: a fill computed at 300% is not a bar running off the page,
+  it is a bar that looks exactly like 100%. Two had been found by hand in two different files (the
+  workbench's 300% share, and the Red Book weights below), which is this repo's threshold for
+  writing the rule down instead of fixing a third. Nothing else could see either: the track clips, so
+  `target-size` finds no overflow and `contrast` finds a correctly coloured rectangle, and the
+  arithmetic is each route's own. The sweep walks every route signed in and, for each element whose
+  inline style names a width in per cent, compares what it DECLARES with what it is drawn at as a
+  fraction of its track — comparing the two is the point, since a declared 300% that draws at 300%
+  inside a 121px track is the defect and either number alone misses it. Measured over the tree: 102
+  bars, none misdrawn.
+  THE INSTRUMENT HAD TO BE FIXED TWICE BEFORE IT COULD BE BELIEVED, which is cycle 7's lesson met
+  again in the same week. A 400ms settle after the skeletons clear reported `/benchmarking` as
+  having NO bars; it has three. A walk that sees nothing passes silently, so the wait is 1500ms and
+  the floors are PER ROUTE — a global total does not protect the settle, because 49 of the 102 bars
+  are in the field app, which loads fast enough to clear any total worth asserting (measured: that
+  mutant survived until the per-route floors existed).
+  AND BREADTH ALONE DID NOT CATCH THE DEFECT IT WAS WRITTEN FOR. Planting the original
+  `weights[a.wKey] / wSum` back into `Workbench.tsx` passed the whole walk, because the golden deal
+  carries a value against every approach and the shares come out honest whichever denominator is
+  used. The defect needs PARTIAL evidence — one approach valued and the others not — and that is a
+  state nothing persists, since `approachValues` is component state and no seed can put a deal in
+  it. So the spec types it in, which is how a valuer reaches it too; the mutant then dies naming
+  "declares 300% of a 121px track, which clips it to look like 100%". A sweep whose breadth cannot
+  reach the state its own defect lives in is the empty-file-list failure wearing a route list.
+  FOUR MUTANTS, three killed, ONE RECORDED AS SURVIVING and the comment corrected with it: taking
+  the fill's `parentElement` as the track instead of the nearest clipping ancestor passes every case
+  here, because in this tree every fill's own parent is what clips — so that refinement is
+  defensive, not proven, and the test says so. The correction matters more than the mutant: the
+  first version of that comment blamed Benchmarking's blindness on the probe's 60px height filter,
+  and driven as a mutant the filter passes — the settle alone explains it. Attributing a
+  measurement's blindness to the wrong cause is exactly what cycle 7 had to retract, so it is fixed
+  in the prose rather than left reading plausibly. NOT PROVEN either, and said in the test: that the
+  declared percentage is the RIGHT percentage. This compares a drawing with its own number; whether
+  that number is the share it claims to be is `lib/reconciliation.test.ts`'s question.
 - **A signed certificate reports the approaches it APPLIED, and no others**
   (`web/src/lib/reconciliation.ts`'s `appliedWeights` + a case in `e2e/valuation-confidence.spec.ts`).
   The share rule above, one layer over and answered the other way round — on the printed Red Book
