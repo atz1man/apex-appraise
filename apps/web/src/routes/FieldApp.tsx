@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { InspectionConflict } from '../components/InspectionConflict';
 import { SiteMap } from '../components/SiteMap';
 import { assetLabel } from '@apex/types/asset-classes';
+import { openingValue } from '../lib/field-valuation';
 import { trpc, getPrincipal, getToken } from '../lib/trpc';
 import { awaitingAttribution, canSend, queueSentence, roomIndexFor, type QueuedPhoto } from '../lib/photo-queue';
 import { bringForward, drainOnce, forgetAttributed } from '../lib/photo-drain';
@@ -209,12 +210,18 @@ export default function FieldApp() {
   const supported = summary?.supportedPsf ?? 0;
   const indicated = Math.round(supported * nia);
 
-  // default the reconciled value when the valuation screen opens
+  /**
+   * What the value box opens with, if anything. This read
+   * `indicated > 0 ? indicated : Math.round(deal?.gdv ?? 0)` — so on a scheme
+   * with no comparables the box opened holding the deal's GROSS DEVELOPMENT
+   * VALUE as the surveyor's opinion of Market Value. `lib/field-valuation.ts`
+   * holds the rule and the measurement; the deal is deliberately not passed.
+   */
+  const opening = openingValue(supported, nia);
   useEffect(() => {
     if (screen !== 'valuation' || value != null) return;
-    const v = indicated > 0 ? indicated : Math.round(deal?.gdv ?? 0);
-    if (v > 0) setValue(v);
-  }, [screen, value, indicated, deal]);
+    if (opening.value != null) setValue(opening.value);
+  }, [screen, value, opening.value]);
 
   /**
    * The inspection this device is holding.
@@ -1207,6 +1214,14 @@ export default function FieldApp() {
           <div className="relative mt-1 text-[11px] text-white/60">
             Effective date · {new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
           </div>
+          {/*
+            * A figure the valuer did not type has to say what it is, or accepting
+            * it is accepting a number of unknown provenance. Shown only while the
+            * box still holds exactly what was offered.
+            */}
+          {opening.basis && value === opening.value && (
+            <div className="relative mt-1.5 text-[11px] text-white/60">{opening.basis}</div>
+          )}
           {summary && comps.length > 0 && nia > 0 && (
             <div className="relative mt-4">
               <div className="relative h-1.5 rounded-[3px] bg-white/20">

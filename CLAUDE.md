@@ -34,14 +34,14 @@ memory, or commits between the two.
   locked to the penny — GDV £4,278,000, residual £406,711.36, PoC 25%).
 - `cd apps/api && npx vitest run` — API tests (1568). See the container gotcha below before
   trusting a green run.
-- `cd apps/web && npx vitest run` — web unit tests (446): the pure decision modules in
+- `cd apps/web && npx vitest run` — web unit tests (453): the pure decision modules in
   `src/lib` (words, report-dates, valuation-confidence, situation, oneEngine, exportXlsx,
-  firm-day, read-only, drawn-basis, reconciliation, photo-queue, photo-drain, sso-recovery, comp-proximity, approval-check, pack-pagination, pack-relayout, load-failure, valuer, client-contact, landing-claims, upload-failure, auto-defaults, working-deal, starting-income, review-source-versions, region, uk-regions, focus-trap, outline, section-name) plus the `no-raw-hex`, `asset-classes`, `hooks-order`, `route-reachable`,
+  firm-day, read-only, drawn-basis, reconciliation, field-valuation, photo-queue, photo-drain, sso-recovery, comp-proximity, approval-check, pack-pagination, pack-relayout, load-failure, valuer, client-contact, landing-claims, upload-failure, auto-defaults, working-deal, starting-income, review-source-versions, region, uk-regions, focus-trap, outline, section-name) plus the `no-raw-hex`, `asset-classes`, `hooks-order`, `route-reachable`,
   `accessible-names`, `icon-tables`, `page-title`, `dialogs`, `destructive`, `unsaved`, `announcements`, `symbol-buttons`, `headings`, `screen-heading` and `write-controls` sweeps. The suite runs under `TZ=America/New_York` on purpose (`vite.config.ts` says
   why): in UTC or London a test asserting "30 June" passes whether or not the code pins a
   zone, so the guard would be decoration.
   A judgement worth testing at its boundaries gets lifted out of the component that cannot be.
-- `cd apps/web && npx playwright test` — e2e (232, incl. a both-theme WCAG contrast sweep; needs web 5273 + api 4100 running).
+- `cd apps/web && npx playwright test` — e2e (233, incl. a both-theme WCAG contrast sweep; needs web 5273 + api 4100 running).
 - `pnpm --filter @apex/mcp-server test` — MCP server tests (17), driven over a real
   in-memory transport with a real client rather than by calling the handlers: what can be
   wrong is the WIRING — a schema that will not accept what a model would sensibly send, a
@@ -463,6 +463,39 @@ the point, so read the failure rather than adding an exemption.
   proven there. STILL OPEN: the drain writes an uploaded id into local `rooms` state, so a
   photograph that lands after the inspection was last saved reaches the server on the NEXT save —
   there is no background re-save of an inspection nobody is looking at.
+- **The field app offers no value the evidence has not produced**
+  (`web/src/lib/field-valuation.ts` + `.test.ts` + `e2e/field-valuation.spec.ts`). An inspection's
+  `reconciledValue` is the surveyor's opinion of Market Value: saved on the record, sent to the
+  workbench, and the workbench's reconciliation is what reaches the Red Book — so whatever sits in
+  that box when they press Send is a professional opinion with their name on it. Measured in the
+  browser on 30 December at 420px, `/field?dealId=…` on Kingsway Retail Units, a seeded scheme with
+  NO comparables: the valuation screen opened holding **£3,596,358**, beside its own two statements
+  that nothing supported it — "No evidence confidence" in the same card, "Comparables · 0" in the
+  readiness list — and ticked **"Reconciled value set"** in that same list. That figure is the
+  deal's GDV, the gross development value of the COMPLETED SCHEME, because the opening effect read
+  `indicated > 0 ? indicated : Math.round(deal?.gdv ?? 0)`. It is not a Market Value of the property
+  being inspected under any method; it is the revenue the scheme is expected to produce once built
+  and sold. This is the Red Book's `hasComps ? supportedPsf * nia : mv` one surface over and worse
+  in one respect — that one printed a derived figure in a card a reader could discount, while this
+  types into the valuer's input and then reports that they filled it. `unsaved`'s own reasoning
+  names the hazard: "silently putting a valuer's abandoned inputs back into an appraisal means a
+  figure nobody chose to enter can end up under a signature."
+  THE JUDGEMENT WITH BOUNDARIES: a prefill is legitimate only when it is a figure the EVIDENCE
+  produces, and the box must then say which figure it is, because a number the valuer did not type
+  is one they have to be able to recognise before accepting it. The supported rate across the net
+  internal area is that figure; everything else is nothing, so with no comparables the box opens
+  EMPTY and the readiness item stays unticked until somebody states an opinion. Measured after, same
+  deal: the box is empty and readiness falls from 50% to 25%, which is what the record holds.
+  The STRUCTURAL half is the part worth copying: `openingValue` is not given the deal, so there is
+  no second figure in scope to fall back to — the defect was a fallback to a quantity that merely
+  happened to be in hand, and a test asserts the arity, since a third parameter is the shape it
+  would need to return. THREE MUTANTS, three killed — the GDV fallback restored (named by the
+  browser half), the basis line hidden, and `openingValue` returning its figure with no basis.
+  AND THE INSTRUMENT FAILED FIRST, for the fifth time this week and most cheaply yet: the measuring
+  script opened `/field?deal=…` where the app reads `dealId`, so all three deals it "measured" were
+  `deals[0]`, and the £5,300,000 it reported three times was another deal's SAVED value rather than
+  any prefill. Caught by the figure being identical across deals with different GDVs, which is the
+  only reason it was not written up as the finding.
 - **A client-facing screen shows no contact detail that is not in the record**
   (`web/src/lib/client-contact.test.ts`). The buyer portal's contact card was typed into the
   page: "Sarah Reeve · Sales progressor — your point of contact through to completion",
