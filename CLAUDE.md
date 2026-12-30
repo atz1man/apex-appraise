@@ -32,7 +32,7 @@ memory, or commits between the two.
 - `pnpm install && pnpm db:push && pnpm seed && pnpm dev` — full local start.
 - `pnpm --filter @apex/appraisal-engine test` — engine tests (319; golden Bournemouth fixture
   locked to the penny — GDV £4,278,000, residual £406,711.36, PoC 25%).
-- `cd apps/api && npx vitest run` — API tests (1567). See the container gotcha below before
+- `cd apps/api && npx vitest run` — API tests (1568). See the container gotcha below before
   trusting a green run.
 - `cd apps/web && npx vitest run` — web unit tests (446): the pure decision modules in
   `src/lib` (words, report-dates, valuation-confidence, situation, oneEngine, exportXlsx,
@@ -221,6 +221,31 @@ the point, so read the failure rather than adding an exemption.
   stale and an exemption that silently stops matching is worse than none. The call's extent is
   matched by PARENTHESES, not a character window — `upload-failure`'s own first version is the
   standing reminder — with a case pinning that a nested `ids.map(…)` does not end it early.
+- **A sweep keyed on a VARIABLE NAME walked the public API and saw nothing** (`list-order.test.ts`).
+  The rule above it is this repo's own: a list of rows this server hands out is ORDERED, because
+  Postgres guarantees no row order and an UPDATE moves the row. Its matcher read
+  `prisma.<model>.findMany(` — and `public-api.ts` takes its client as a PARAMETER
+  (`registerPublicApi(app, db = defaultPrisma)`, injected so a test can hand it a throwaway
+  database), so every read in that file is `db.…`. Measured on 30 December: the sweep walks every
+  file under `src`, and in the one file a CUSTOMER'S OWN SYSTEM reads it matched none of the SEVEN
+  calls there, four of them unordered. A walk that reads a file and matches nothing in it reports
+  success for a question it never asked — the empty-file-list failure keyed on a variable name
+  instead, and the injection that caused it is good practice, which is exactly why no one would
+  look. Measured across the tree: 73 reads go through `prisma`, 6 through `db`, 1 through `tx`.
+  The receiver is out of the pattern now, and the file is asserted REACHED (at least five calls
+  found in it) rather than merely swept, because a file that drops back out would leave the walk
+  green over a smaller tree — the same floor `one-engine-sweep` keeps on its directory list.
+  Of the four it then found, two were observable and two were not, which is the classification the
+  rule demands rather than assumes. `/api/v1/webhooks` is handed to the caller AS IT STANDS and
+  `recordAttempt` updates an endpoint row on every delivery, so a customer's list reshuffled each
+  time one of their own endpoints was posted to — ordered by `createdAt` then `id`. The exposure
+  deals read is ordered too, for a narrower reason worth writing down: `aggregateExposure` sorts
+  the positions it returns by facility, so the read's order is MOSTLY unobservable — mostly,
+  because `Array.sort` is stable and two schemes with the same facility to the penny would fall
+  back to whatever the database returned. The cost packages and bank accounts beside them are
+  keyed into maps and summed, so they take written exemptions. Three mutants, three killed: the
+  receiver put back in the pattern (named by both the new matcher case and the public-api floor),
+  the webhooks `orderBy` removed, and an exemption reduced to one word.
 - **An upload that fails says so** (`web/src/lib/upload-failure.test.ts`). tRPC mutations get this
   free — the link chain toasts a rejection into the live regions `announcements` mounted — but the
   four places this app POSTs a FILE are raw `fetch` calls outside that chain. Three reported a
