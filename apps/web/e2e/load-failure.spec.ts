@@ -63,7 +63,22 @@ async function settledIntoFailure(page: Page): Promise<boolean> {
   while (Date.now() < deadline) {
     const state = await page.evaluate(() => {
       const vis = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-      const busy = [...document.querySelectorAll('[class*=animate-pulse], [class*=animate-spin]')].filter(vis).length;
+      /*
+       * `.skeleton` FIRST, because it is the one this app actually uses.
+       *
+       * This read `[class*=animate-pulse], [class*=animate-spin]` alone, and
+       * `Skeleton` renders `class="skeleton"` — a hand-written shimmer in
+       * `index.css`, not a Tailwind animation — so the busy half of this
+       * helper never matched a loading screen and never constrained anything.
+       * The walk still passed, because `failed` carried it: it waited for a
+       * failure to appear and the `busy === 0` beside it was decoration.
+       * Measured on 30 December: a poll with the old selector reported "not
+       * busy" on three screens that were showing nothing but skeletons, and a
+       * count taken on that signal read their LOADING branch as a screen with
+       * no heading and no failure. That artefact is what the STILL OPEN entry
+       * in CLAUDE.md claimed was a product defect; it was this selector.
+       */
+      const busy = [...document.querySelectorAll('.skeleton, [class*=animate-pulse], [class*=animate-spin]')].filter(vis).length;
       const failed =
         [...document.querySelectorAll('[data-testid="load-error"], [data-testid$="-error"], [role=alert]')].filter(vis).length > 0 ||
         /Couldn.t load/i.test(document.body.innerText);

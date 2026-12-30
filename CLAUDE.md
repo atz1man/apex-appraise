@@ -41,7 +41,7 @@ memory, or commits between the two.
   why): in UTC or London a test asserting "30 June" passes whether or not the code pins a
   zone, so the guard would be decoration.
   A judgement worth testing at its boundaries gets lifted out of the component that cannot be.
-- `cd apps/web && npx playwright test` — e2e (229, incl. a both-theme WCAG contrast sweep; needs web 5273 + api 4100 running).
+- `cd apps/web && npx playwright test` — e2e (230, incl. a both-theme WCAG contrast sweep; needs web 5273 + api 4100 running).
 - `pnpm --filter @apex/mcp-server test` — MCP server tests (17), driven over a real
   in-memory transport with a real client rather than by calling the handlers: what can be
   wrong is the WIRING — a schema that will not accept what a model would sensibly send, a
@@ -873,34 +873,42 @@ the point, so read the failure rather than adding an exemption.
   the shape of a protocol, and the test already records that an invented NAME is beyond a static
   matcher. A bare ROLE is the same kind of thing. The new case asserts the string is gone from
   the rendered page instead.
-- **STILL OPEN — three screens render an EMPTY BODY when their queries fail.** Measured on
-  30 December with every tRPC GET answered 500, waiting for the pulse to stop rather than
-  sleeping (the correction `load-failure.spec.ts` records): the deal OVERVIEW, the valuation
-  WORKBENCH and `/calendar` render the top bar and the nav and nothing else — no heading of any
-  level, no failure, no skeleton. Two things were fixed in the same sitting and neither closes
-  this. `EmptyState` takes a `level` now, because its title was a `<div>`: right for a panel
-  inside a page, wrong when that state IS the page, so `/portfolio/pack` and the overview's own
-  failure branch rendered a screen with no outline (`Panel`'s settled convention, same classes
-  on the heading so not a pixel moves). And the workbench's guard was `!deal || …Loading ||
-  !hydrated`, true of an ERROR as well as of a load, with `deals.get` destructuring no `error`
-  at all — so the screen that produces the Market Value opinion span for ever; it separates the
-  two now, which is `load-failure.ts`'s conflation found for the THIRD time.
-  What remains is a different shape and the reason it is recorded rather than patched: the
-  overview's `h1` reads `{deal.name}`, so a `deal` that is undefined while NEITHER loading nor
-  errored throws inside render, and React unmounts the tree — which is exactly a body with only
-  the chrome left, the failure mode `icon-tables` records about a missing glyph taking the home
-  screen down. The state is reachable because React Query serves a cached deal and refetches on
-  mount, so the three flags can disagree. Diagnosing which flag is wrong on each of the three
-  needs more than the measurement establishes, and guessing at it would be the invention this
-  file warns about everywhere else.
-  A guard was WRITTEN for this and deliberately NOT committed, because it is red: a case in
-  `e2e/headings.spec.ts` walking every route with the GETs refused and asserting one `h1` plus
-  that the page stopped loading. It correctly names all three. Shipping a knowingly-red test
-  blocks every merge, and weakening it to pass is the defect; so it waits for the fix rather
-  than the other way round. Its own first version is worth keeping in mind: it counted straight
-  after `page.goto` and reported `/` and `/board` — whose heading the FRAME supplies — because
-  the query client retries once and a count inside that window measures the LOAD, not the
-  failure.
+- **A panel whose query has already failed does not go on loading** (the refused-queries case in
+  `e2e/headings.spec.ts`, and the corrected `busy` check in `e2e/load-failure.spec.ts`).
+  THIS CORRECTS THE ENTRY THAT STOOD HERE. It claimed three screens render an empty body when
+  their queries fail, with a render throw as the suspected cause. That was wrong and it was an
+  artefact of the measurement: `Skeleton` renders `class="skeleton"`, a hand-written shimmer in
+  `index.css` and NOT a Tailwind animation, so a poll looking for `animate-pulse`/`animate-spin`
+  reported "not busy" on a page showing nothing but skeletons, and a heading count taken on that
+  signal read a LOADING branch as a screen with no outline. Driven again with the right selector,
+  all three render exactly one `h1`, a named failure and a Try again. No throw was ever involved
+  — the console carried nothing but the 500s.
+  What the correction UNCOVERED is better than what it retracted, and it was in this repo's own
+  guard: `load-failure.spec.ts`'s helper waits for `failed && busy === 0` with that same blind
+  selector, so the `busy` half never matched a loading screen and never constrained anything —
+  the walk passed on `failed` alone and the rest was decoration. Fixed to count `.skeleton`
+  FIRST, it immediately named four screens where a panel goes on shimmering indefinitely after
+  its own query has failed: `/` (ten, in the portfolio figures the app opens on), `/settings`
+  (ten, the Organisation and Valuation policy panels), `/deal/:id/dataroom` (six, one per folder
+  row) and `/deal/:id/engagement` — which was the worst, SIXTEEN skeletons and ZERO failures
+  fourteen seconds in, on the screen a report takes its valuer from, where `isLoading || !terms`
+  is true of an error too and `engagement.get` destructured no `error` at all. That is
+  `load-failure.ts`'s conflation for the FOURTH time, after the funding pack, Benchmarking and
+  the workbench. Each is fixed where the convention already sat: Settings' own
+  `portalAccess.list` three hundred lines below already reads its `error` and prints
+  `loadFailure(...).title`, and the Hub already destructured `dealsError` and consulted it
+  further down the page while this row went on loading beside the failure it was showing. The
+  data room's folder counts print an EM DASH rather than a failure of their own, because the
+  count is simply unknown and the page already says why — `comp-proximity`'s rule that unknown
+  is not a number.
+  TWO MUTANTS, and the second is the one worth keeping. Disabling the engagement branch is
+  named by the new case ("never stopped loading … shimmering for ever"). Putting the OLD
+  selector back into `load-failure.spec.ts` with that same defect planted makes the walk PASS —
+  which is the proof that the `busy` half was vacuous and that the selector is what makes it
+  real. The new case also caught a mistake of its own author on its first run: the engagement
+  failure branch passed `level={1}` while `/deal/:dealId/engagement` IS in `FRAME_HEADING`, so
+  the page rendered TWO `h1`s — the half of `screen-heading`'s rule about a listed screen not
+  rendering its own, enforced by the browser rather than by the sweep.
 - `symbol-buttons` (web suite) — a control whose only label is a symbol has no name.
   `accessible-names` covers what a person TYPES into (`input`, `select`, `textarea`) and says
   nothing about buttons, which had the same defect in disguise: "×" is a text node, so every

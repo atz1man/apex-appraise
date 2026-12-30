@@ -191,3 +191,73 @@ test('a client-facing portal keeps its outline when it cannot show anything', as
     });
   }
 });
+
+/**
+ * Every screen keeps its outline when its queries FAIL.
+ *
+ * The walk at the top of this file opens each route with a healthy server, and
+ * `lib/screen-heading.test.ts` cannot see a render branch at all. Between them
+ * they prove each route renders one `h1` when its data ARRIVES and say nothing
+ * about the page a valuer meets when it does not. The portal case above found
+ * that gap on the two CLIENT-facing screens; this asks it of the firm's own.
+ *
+ * It counts only once the screen has STOPPED loading, and the selector for that
+ * is the point. `Skeleton` renders `class="skeleton"` — a hand-written shimmer
+ * in `index.css`, not a Tailwind animation — so a poll looking for
+ * `animate-pulse`/`animate-spin` reports "not busy" on a page showing nothing
+ * but skeletons. An earlier version of this case did exactly that and named
+ * three screens as having no heading; they were mid-skeleton, and the real
+ * defect was the selector. `load-failure.spec.ts`'s own helper carried the same
+ * blind spot, where it was masked because `failed` had to be true as well.
+ */
+async function settled(page: Page): Promise<boolean> {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    const busy = await page.evaluate(() =>
+      [...document.querySelectorAll('.skeleton, [class*=animate-pulse], [class*=animate-spin]')]
+        .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).length);
+    if (busy === 0) return true;
+    await page.waitForTimeout(250);
+  }
+  return false;
+}
+
+test('every screen keeps one h1 when its queries fail', async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+
+  await page.goto('/board');
+  await page.waitForLoadState('networkidle');
+  const deals = await page.locator('a[href^="/deal/"]').evaluateAll((as) =>
+    as.map((a) => [a.getAttribute('href') ?? '', (a.textContent ?? '').trim()] as const),
+  );
+  const deal = (deals.find(([, name]) => /Northgate/i.test(name)) ?? deals[deals.length - 1])?.[0];
+  expect(deal, 'the pipeline lists at least one deal').toBeTruthy();
+  await page.goto(deal!);
+  await page.waitForLoadState('networkidle');
+  const tabs = [...new Set(await page.locator(`a[href^="${deal}/"]`).evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? '')))];
+
+  // every GET answered 500 — one error per operation, so a batch is not short an entry
+  await page.route('**/trpc/**', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const ops = (new URL(route.request().url()).pathname.split('/trpc/')[1] ?? '').split(',').length;
+    const one = { error: { json: { message: 'boom', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } } } };
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify(Array.from({ length: Math.max(1, ops) }, () => one)) });
+  });
+
+  const routes = ['/', '/board', deal!, ...tabs, '/portfolio/pack', '/calendar', '/benchmarking', '/integrations', '/settings', '/investors', '/field'];
+  for (const route of routes) {
+    await test.step(route.replace(deal!, '/deal/…'), async () => {
+      await page.goto(route);
+      const stopped = await settled(page);
+      const count = await page.locator('h1').count();
+      // soft, so one run names every screen that loses its outline rather than the first
+      expect
+        .soft(stopped, `${route} never stopped loading with its queries refused — a panel whose query has already failed is shimmering for ever`)
+        .toBe(true);
+      expect
+        .soft(count, `${route} renders ${count} h1 with its queries refused — a valuer meeting this page has no outline`)
+        .toBe(1);
+    });
+  }
+});

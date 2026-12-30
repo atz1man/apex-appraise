@@ -4,7 +4,8 @@ import { trpc, getToken } from '../lib/trpc';
 import { useUnsavedWarning } from '../lib/unsaved';
 import { fM } from '../lib/format';
 import { useToast } from '../components/Toast';
-import { Button, Listbox, Panel, Skeleton, SkeletonRows, StatusChip, TopBar } from '../components/ui';
+import { Button, EmptyState, Listbox, Panel, Skeleton, SkeletonRows, StatusChip, TopBar } from '../components/ui';
+import { loadFailure } from '../lib/load-failure';
 import { DealNav } from '../components/DealNav';
 import { ReportDownloadButton } from '../components/ReportDownloadButton';
 
@@ -88,7 +89,7 @@ export default function Engagement() {
   const utils = trpc.useUtils();
   const toast = useToast();
   const { data: deal } = trpc.deals.get.useQuery(dealId, { enabled: !!dealId });
-  const { data: saved, isLoading } = trpc.engagement.get.useQuery(dealId, { enabled: !!dealId });
+  const { data: saved, isLoading, error: termsError, refetch: refetchTerms } = trpc.engagement.get.useQuery(dealId, { enabled: !!dealId });
 
   const [terms, setTerms] = useState<Terms | null>(null);
   /**
@@ -228,6 +229,49 @@ export default function Engagement() {
     setTerms((t) => (t ? { ...t, [k]: v } : t));
     setDirty(true);
   };
+
+  /*
+   * A failure is not a load — the fourth instance of `lib/load-failure.ts`'s
+   * conflation, after the funding pack, Benchmarking and the workbench.
+   *
+   * The guard below is `isLoading || !terms`, and `engagement.get` destructured
+   * no `error` at all. On a refused query `isLoading` settles false, `saved`
+   * stays undefined, so the effect that fills `terms` from it never runs and
+   * `!terms` holds for ever: skeletons, indefinitely, with nothing saying why.
+   * Measured on 30 December with the GETs answered 500 — sixteen skeletons
+   * still shimmering fourteen seconds later and ZERO failures anywhere on the
+   * page, which is the worst of the four screens that walk reported.
+   *
+   * It matters more than the count suggests: this is the screen a report takes
+   * its valuer from, and the non-negotiable above says a report names a valuer
+   * ONLY from saved terms. A valuer who cannot tell a server fault from an
+   * unsaved engagement has no way to know which they are looking at.
+   */
+  if (termsError) {
+    const failure = loadFailure(termsError, 'terms');
+    return (
+      <div className="min-h-screen">
+        <TopBar crumb="Terms of engagement" />
+        <DealNav dealId={dealId} active="engagement" />
+        <main className="max-w-[720px] mx-auto px-4 sm:px-6 py-16">
+          {/*
+            * NO `level` here, unlike the overview's and the workbench's failure
+            * branches: `/deal/:dealId/engagement` IS in `FRAME_HEADING`, so
+            * `PageFrame` already supplies this screen's `h1`. Passing one gave
+            * the page two, which is the half of `screen-heading`'s rule that
+            * says a listed screen must not render its own — caught by the
+            * refused-queries walk in `e2e/headings.spec.ts` on its first run.
+            */}
+          <EmptyState
+            title={failure.title}
+            cta={failure.retry ? <Button onClick={() => void refetchTerms()}>Try again</Button> : undefined}
+          >
+            <span data-testid="engagement-error" data-kind={failure.kind}>{failure.detail}</span>
+          </EmptyState>
+        </main>
+      </div>
+    );
+  }
 
   if (isLoading || !terms) {
     return (

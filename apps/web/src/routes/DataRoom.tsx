@@ -246,8 +246,20 @@ export default function DataRoom() {
                   <Icon d={FOLDER_ICON} size={16} color={on ? 'rgb(var(--brand-ink, 20 80 59))' : 'rgb(var(--ink-3, 154 160 154))'} strokeWidth={1.9} />
                 </span>
                 <span className={`flex-1 min-w-0 truncate text-[12.5px] ${on ? 'font-semibold text-brand-ink' : 'font-medium text-ink-2'}`}>{f.label}</span>
+                {/*
+                  * A count that cannot be had is an em dash, not a skeleton
+                  * for ever. `documents.list` failing leaves `data` undefined
+                  * indefinitely, so each folder row shimmered on while the
+                  * failure was already reported elsewhere on this screen —
+                  * measured on 30 December, six of them fourteen seconds after
+                  * the GETs were answered 500. Unknown is not a number, the
+                  * rule `comp-proximity` keeps, and the dash is what the rest
+                  * of this product prints for a figure it does not have.
+                  */}
                 {data ? (
                   <span className="fig text-[10px] font-medium text-ink-2b">{folderCount(f.key)}</span>
+                ) : docsError ? (
+                  <span className="fig text-[10px] font-medium text-ink-3" title="Unknown — the documents could not be loaded">—</span>
                 ) : (
                   <Skeleton height={10} width={14} />
                 )}
