@@ -4,6 +4,7 @@ import { trpc } from '../lib/trpc';
 import { useUnsavedWarning } from '../lib/unsaved';
 import { formatMoneyFull, n0 } from '../lib/format';
 import { useUnits } from '../lib/region';
+import { approachShare } from '../lib/reconciliation';
 import { Button, Dot, EmptyState, Panel, Skeleton, SkeletonRows, StatCard, Td, Th, TopBar } from '../components/ui';
 import { InspectionConflict } from '../components/InspectionConflict';
 import { DealNav } from '../components/DealNav';
@@ -372,9 +373,11 @@ export default function Workbench() {
                           onChange={(e) => setWeight(a.wKey, parseFloat(e.target.value) || 0)}
                         />
                         <div className="flex-1 h-1.5 rounded-[3px] bg-border-std overflow-hidden">
-                          <div className="h-full rounded-[3px] transition-all" style={{ width: `${wSum > 0 ? (weights[a.wKey] / wSum) * 100 : 0}%`, background: a.dot }} />
+                          <div className="h-full rounded-[3px] transition-all" style={{ width: `${approachShare(weights[a.wKey], values[a.key], wSum).fill * 100}%`, background: a.dot }} />
                         </div>
-                        <span className="fig text-[11px] font-semibold w-9 text-right">{wSum > 0 ? Math.round((weights[a.wKey] / wSum) * 100) : 0}%</span>
+                        <span className="fig text-[11px] font-semibold w-9 text-right">
+                          {approachShare(weights[a.wKey], values[a.key], wSum).pct === null ? '—' : `${approachShare(weights[a.wKey], values[a.key], wSum).pct}%`}
+                        </span>
                       </div>
                     </label>
                   </div>
@@ -483,17 +486,36 @@ export default function Workbench() {
                 </div>
               )}
               <div className="mt-4 flex flex-col gap-2.5">
-                {APPROACHES.map((a) => (
+                {APPROACHES.map((a) => {
+                  /*
+                   * The share each approach carries, which is `lib/reconciliation.ts`'s
+                   * judgement rather than this file's: an approach with no value was
+                   * never applied and carries NO share, which is not the same fact as a
+                   * share of nil. Both were `weights[a.wKey] / wSum` before, and `wSum`
+                   * is deliberately the sum of the CONTRIBUTING weights (see its comment
+                   * above) — so an approach left out of the denominator was still
+                   * divided by it, and this panel printed "Sales comparison 300%" on a
+                   * deal where only the cost approach had a value, over a bar drawn at
+                   * `width: 300%` inside an `overflow-hidden` track that clipped it
+                   * silently. The reconciled figure was never wrong; what was wrong is
+                   * the one display a valuer reads to check the weighting of an opinion
+                   * they are about to sign.
+                   */
+                  const share = approachShare(weights[a.wKey], values[a.key], wSum);
+                  return (
                   <div key={a.key}>
                     <div className="flex justify-between text-[12px]">
                       <span className="font-medium">{a.label}</span>
-                      <span className="fig font-semibold text-brand-ink">{wSum > 0 ? Math.round((weights[a.wKey] / wSum) * 100) : 0}%</span>
+                      <span className={share.pct === null ? 'text-[11px] text-ink-3' : 'fig font-semibold text-brand-ink'}>
+                        {share.pct === null ? 'Not applied' : `${share.pct}%`}
+                      </span>
                     </div>
                     <div className="mt-1 h-1.5 rounded-[3px] bg-border-std overflow-hidden">
-                      <div className="h-full rounded-[3px] transition-all" style={{ width: `${wSum > 0 ? (weights[a.wKey] / wSum) * 100 : 0}%`, background: a.dot }} />
+                      <div className="h-full rounded-[3px] transition-all" style={{ width: `${share.fill * 100}%`, background: a.dot }} />
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </Panel>
 

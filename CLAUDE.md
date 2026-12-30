@@ -34,9 +34,9 @@ memory, or commits between the two.
   locked to the penny — GDV £4,278,000, residual £406,711.36, PoC 25%).
 - `cd apps/api && npx vitest run` — API tests (1566). See the container gotcha below before
   trusting a green run.
-- `cd apps/web && npx vitest run` — web unit tests (422): the pure decision modules in
+- `cd apps/web && npx vitest run` — web unit tests (435): the pure decision modules in
   `src/lib` (words, report-dates, valuation-confidence, situation, oneEngine, exportXlsx,
-  firm-day, read-only, drawn-basis, photo-queue, photo-drain, sso-recovery, comp-proximity, approval-check, pack-pagination, pack-relayout, load-failure, valuer, client-contact, landing-claims, upload-failure, auto-defaults, working-deal, starting-income, review-source-versions, region, uk-regions, focus-trap, outline, section-name) plus the `no-raw-hex`, `asset-classes`, `hooks-order`, `route-reachable`,
+  firm-day, read-only, drawn-basis, reconciliation, photo-queue, photo-drain, sso-recovery, comp-proximity, approval-check, pack-pagination, pack-relayout, load-failure, valuer, client-contact, landing-claims, upload-failure, auto-defaults, working-deal, starting-income, review-source-versions, region, uk-regions, focus-trap, outline, section-name) plus the `no-raw-hex`, `asset-classes`, `hooks-order`, `route-reachable`,
   `accessible-names`, `icon-tables`, `page-title`, `dialogs`, `destructive`, `unsaved`, `announcements`, `symbol-buttons`, `headings`, `screen-heading` and `write-controls` sweeps. The suite runs under `TZ=America/New_York` on purpose (`vite.config.ts` says
   why): in UTC or London a test asserting "30 June" passes whether or not the code pins a
   zone, so the guard would be decoration.
@@ -1326,6 +1326,42 @@ the point, so read the failure rather than adding an exemption.
   context that made it meaningless. A first version asserted `varies` means 25 distinct values and
   failed on priced-land RoC at 24 — two cells coincide to the penny, which is a coincidence of one
   fixture and not the property being claimed; it asserts both AXES move.
+- **A share is only a share if the shares add up** (`web/src/lib/reconciliation.test.ts`).
+  The workbench reconciles up to three approaches — sales comparison, cost, income — each with
+  a value and a weight, into the Market Value opinion that goes on to the Red Book. It had
+  reasoned carefully about the DENOMINATOR and its comment is still there and still right: an
+  approach with no value carries no weight, because leaving it in at zero would drag the
+  reconciliation toward nothing, a valuation pulled down by a method never applied. So `wSum`
+  is the sum of the CONTRIBUTING weights and the weighted mean divides by it. Then every
+  approach's displayed share was divided by that same sum, INCLUDING the approaches
+  deliberately left out of it. Measured in the browser on 30 December over all eleven demo
+  deals: the Reconciliation panel printed "Sales comparison 150%" on one and "300%" on another
+  — sales carries weight 60, and with only the cost approach valued the denominator is 20 — over
+  a bar drawn at `width: 300%` inside a track that is `overflow-hidden`, so it was pegged at
+  full and clipped silently, 584px of it on a 1440px page. Nothing saw it: the document never
+  scrolls, so `target-size` is satisfied, and the arithmetic is the route's own. FOUND by
+  walking the ancestors of content extending past the viewport, the way the board's x=1952 was
+  checked — that one was a working `overflow-x-auto` kanban, and this one is a fill 146px wider
+  than its track. The reconciled FIGURE was never wrong, and that is what makes it worth a rule
+  rather than a patch: what was wrong is the one display a valuer reads to check the weighting
+  of an opinion they are about to sign, and a bar pegged at full for a method that contributed
+  nothing says the opposite of the truth. THE JUDGEMENT WITH BOUNDARIES: an approach that was
+  never applied has NO share, which is not the same fact as a share of nil. A valuer who enters
+  a value and weights it zero has applied the method and set it aside — a professional decision
+  that prints 0% — where an approach with no value at all was never applied, and printing any
+  number for it, 0% as much as 300%, claims a weighting nobody chose; the panel says "Not
+  applied". The invariant the defect broke is the one the test asserts across every combination
+  of applied approaches: THE SHARES SHOWN SUM TO 100%. No clamp on the bar's width would have
+  restored that, which is why the fix is a module and not a `Math.min`. Measured after: zero
+  overflowing bars where there were four, and the two deals read "Not applied / 50% / 50%" and
+  "Not applied / 100% / Not applied". Two mutants recorded, both killed — the original
+  arithmetic fails naming the sum ("shares 300 + 100 + 100: expected 500 to be 100"), and an
+  unclamped fill fails the track case. NOT changed, and said rather than implied: `FieldApp.tsx`
+  divides by all three weights rather than the contributing ones, so the two surfaces disagree
+  about what a share means while writing the same `approachWeights` to the same record — but the
+  field app has NO per-approach values (`approachValues` appears nowhere in it), so it cannot
+  know which approaches contribute, its denominator is the only one available to it, and its
+  shares do sum to 100%. Giving it per-approach values is a product change, not this fix.
 - **The risk panel shows the distribution, not three numbers.** `monteCarlo` ran 400 iterations
   and threw the samples away, and the screen drew P10–P90 as a flat rectangle — which draws every
   distribution identically whatever its tail, and the tail is the question a lender is asking.
