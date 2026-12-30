@@ -41,7 +41,7 @@ memory, or commits between the two.
   why): in UTC or London a test asserting "30 June" passes whether or not the code pins a
   zone, so the guard would be decoration.
   A judgement worth testing at its boundaries gets lifted out of the component that cannot be.
-- `cd apps/web && npx playwright test` — e2e (228, incl. a both-theme WCAG contrast sweep; needs web 5273 + api 4100 running).
+- `cd apps/web && npx playwright test` — e2e (229, incl. a both-theme WCAG contrast sweep; needs web 5273 + api 4100 running).
 - `pnpm --filter @apex/mcp-server test` — MCP server tests (17), driven over a real
   in-memory transport with a real client rather than by calling the handlers: what can be
   wrong is the WIRING — a schema that will not accept what a model would sensibly send, a
@@ -1038,6 +1038,27 @@ the point, so read the failure rather than adding an exemption.
   same matcher on the same screen: a deal of the spec's own making genuinely has no
   comparables, so the claim must be found there, and must be gone the moment the query is
   refused — with Try again, which recovers it once the server answers.
+  A case for the PUBLIC signing page was added on 30 December, because the walk above cannot
+  reach it: that one signs in, and `/terms/:token` is opened by a client from a link with no
+  login at all. Its refusal branch was `if (error || !t)` printing ONE sentence for every
+  failure — "the terms may have been withdrawn or reissued, please ask the sender for a current
+  link" — which is this module's own recorded defect almost word for word, since `DealOverview`
+  read `if (dealError || !deal)` and named two causes it had not established. Measured by driving
+  the three states a client can actually be in: an unknown token, a server that never answered,
+  and a 500 all printed that identical sentence, and not one offered a way to try again. The two
+  that are not the record's fault are what matter on THIS screen — a client opening the link on a
+  train with no signal holds a perfectly valid engagement and was told, in the firm's own voice,
+  that it had been withdrawn, then sent to chase the valuer about a document sitting intact on the
+  server. The toast carrying the real cause is transient and contradicts the panel beside it,
+  which is the same thing this spec records about an empty state. The screen keeps its own wording
+  for the two cases it can state plainly — EXPIRED, whose security reasoning is load-bearing (only
+  a holder of a real unguessable token sees the expiry message, so a stranger learns nothing), and
+  NOT_FOUND, where "withdrawn or reissued" is a fair account to give a client — and defers to
+  `loadFailure` for the cases it was guessing at, which are exactly the ones a second attempt
+  might fix. `loadFailure`'s own NOT_FOUND wording is NOT used: it says "in your workspace",
+  written for a colleague and meaningless to somebody signing terms. Both directions on the same
+  screen, and one mutant recorded and killed — collapsing the branch back to one sentence fails
+  the case naming it.
 - `e2e/reachable.spec.ts` — the doors, CLICKED. `route-reachable` proves a link literal
   exists in the source, which is a weaker claim than it reads as: the commit that added the
   funding-pack tile passed it, and the tile was the crash above. A link in the source is not

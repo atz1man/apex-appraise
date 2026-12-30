@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { trpc } from '../lib/trpc';
+import { loadFailure } from '../lib/load-failure';
 import { BrandMark, Button, FirmMark, FormError, Spinner } from '../components/ui';
 import { TermsDocument, TERMS_PRINT_CSS } from '../components/TermsDocument';
 
@@ -12,7 +13,7 @@ import { TermsDocument, TERMS_PRINT_CSS } from '../components/TermsDocument';
 export default function SignTerms() {
   const { token = '' } = useParams();
   const utils = trpc.useUtils();
-  const { data: t, isLoading, error } = trpc.engagement.publicGet.useQuery({ token }, { enabled: !!token, retry: false });
+  const { data: t, isLoading, error, refetch, isRefetching } = trpc.engagement.publicGet.useQuery({ token }, { enabled: !!token, retry: false });
 
   const [name, setName] = useState('');
   const [agreed, setAgreed] = useState(false);
@@ -33,18 +34,57 @@ export default function SignTerms() {
     // holding a real (unguessable) token can see the expiry message, so it
     // gives the client something actionable without telling a stranger anything
     const expired = /expired/i.test(error?.message ?? '');
+    /*
+     * A failure to LOOK is not a withdrawn engagement.
+     *
+     * This branch is `error || !t` and printed ONE sentence for every failure —
+     * "the terms may have been withdrawn or reissued, please ask the sender for a
+     * current link" — which is `lib/load-failure.ts`'s own recorded defect, almost
+     * word for word: `DealOverview` read `if (dealError || !deal)` and named two
+     * causes it had not established. Measured here on 30 December, driving the
+     * three states a client can actually be in: an unknown token, a server that
+     * never answered, and a 500 all printed that identical sentence, and none
+     * offered a way to try again.
+     *
+     * The two that are not the record's fault are the ones that matter on THIS
+     * screen. A client opening the link on a train with no signal holds a
+     * perfectly valid engagement and was told, in the firm's own voice, that it
+     * had been withdrawn or reissued — then sent to chase the valuer about a
+     * document sitting intact on the server. The toast carrying the real cause is
+     * transient and contradicts the panel beside it, which is the same thing
+     * `load-failure.spec.ts` records about an empty state.
+     *
+     * So the screen keeps its own wording for the two cases it can state plainly
+     * — EXPIRED, whose security reasoning above is load-bearing, and NOT_FOUND,
+     * where "withdrawn or reissued" is a fair account to give a client — and
+     * defers to `loadFailure` for the cases it was guessing at, which are exactly
+     * the ones that might succeed on a second attempt. `loadFailure`'s own
+     * NOT_FOUND wording is not used: it says "in your workspace", which is
+     * written for a colleague and means nothing to somebody signing terms.
+     */
+    const failure = loadFailure(error, 'link');
+    const transient = !expired && failure.retry;
     return (
       <div className="light min-h-screen bg-frame flex items-center justify-center px-5">
         <div className="bg-surface border border-border-strong rounded-card shadow-rest max-w-[440px] w-full p-8 text-center">
           <BrandMark size={34} />
           <h1 className="mt-4 text-[17px] font-semibold tracking-[-0.3px]">
-            {expired ? 'This signing link has expired' : 'This signing link is no longer valid'}
+            {expired ? 'This signing link has expired' : transient ? failure.title : 'This signing link is no longer valid'}
           </h1>
           <p className="mt-2 text-[13px] text-ink-2 leading-relaxed">
             {expired
               ? 'Signing links stop working after a set period. Ask the sender to issue a new one — nothing you have already signed is affected.'
-              : 'The terms may have been withdrawn or reissued. Please ask the sender for a current link.'}
+              : transient
+                ? `${failure.detail} Your link has not been withdrawn.`
+                : 'The terms may have been withdrawn or reissued. Please ask the sender for a current link.'}
           </p>
+          {transient && (
+            <div className="mt-5 flex justify-center">
+              <Button variant="secondary" onClick={() => void refetch()} disabled={isRefetching}>
+                {isRefetching ? 'Trying…' : 'Try again'}
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     );
