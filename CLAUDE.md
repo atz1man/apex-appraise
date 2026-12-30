@@ -34,14 +34,14 @@ memory, or commits between the two.
   locked to the penny — GDV £4,278,000, residual £406,711.36, PoC 25%).
 - `cd apps/api && npx vitest run` — API tests (1566). See the container gotcha below before
   trusting a green run.
-- `cd apps/web && npx vitest run` — web unit tests (435): the pure decision modules in
+- `cd apps/web && npx vitest run` — web unit tests (446): the pure decision modules in
   `src/lib` (words, report-dates, valuation-confidence, situation, oneEngine, exportXlsx,
   firm-day, read-only, drawn-basis, reconciliation, photo-queue, photo-drain, sso-recovery, comp-proximity, approval-check, pack-pagination, pack-relayout, load-failure, valuer, client-contact, landing-claims, upload-failure, auto-defaults, working-deal, starting-income, review-source-versions, region, uk-regions, focus-trap, outline, section-name) plus the `no-raw-hex`, `asset-classes`, `hooks-order`, `route-reachable`,
   `accessible-names`, `icon-tables`, `page-title`, `dialogs`, `destructive`, `unsaved`, `announcements`, `symbol-buttons`, `headings`, `screen-heading` and `write-controls` sweeps. The suite runs under `TZ=America/New_York` on purpose (`vite.config.ts` says
   why): in UTC or London a test asserting "30 June" passes whether or not the code pins a
   zone, so the guard would be decoration.
   A judgement worth testing at its boundaries gets lifted out of the component that cannot be.
-- `cd apps/web && npx playwright test` — e2e (230, incl. a both-theme WCAG contrast sweep; needs web 5273 + api 4100 running).
+- `cd apps/web && npx playwright test` — e2e (231, incl. a both-theme WCAG contrast sweep; needs web 5273 + api 4100 running).
 - `pnpm --filter @apex/mcp-server test` — MCP server tests (17), driven over a real
   in-memory transport with a real client rather than by calling the handlers: what can be
   wrong is the WIRING — a schema that will not accept what a model would sensibly send, a
@@ -1383,6 +1383,63 @@ the point, so read the failure rather than adding an exemption.
   context that made it meaningless. A first version asserted `varies` means 25 distinct values and
   failed on priced-land RoC at 24 — two cells coincide to the penny, which is a coincidence of one
   fixture and not the property being claimed; it asserts both AXES move.
+- **A signed certificate reports the approaches it APPLIED, and no others**
+  (`web/src/lib/reconciliation.ts`'s `appliedWeights` + a case in `e2e/valuation-confidence.spec.ts`).
+  The share rule above, one layer over and answered the other way round — on the printed Red Book
+  rather than on the screen. Measured in the browser on 30 December, `/deal/:id/redbook` on
+  Southbourne Grove, a seeded scheme with no comparables and no income input: the methodology
+  page printed **Comparable £3,150,000 · "No comparables logged" · Weight 70%**, and the Market
+  Value stated on the same certificate was **£3,150,000**. The comparable figure WAS the
+  conclusion, to the penny, because the route read `hasComps ? supportedPsf * nia : mv` — so the
+  certificate reported that the comparable method, which the prose directly above those cards
+  calls "the most reliable evidence of value for property of this class" and which carried 70% of
+  the weight, produced a figure agreeing exactly with the opinion, on an instruction holding no
+  comparable evidence at all. The agreement was MANUFACTURED by the fallback. The investment card
+  was the same circle with a deduction on it: with no rent roll the basis implies a rent from
+  Market Value at the yield it then capitalises at, so £3,150,000 ÷ 1.0681 purchaser's costs =
+  £2,949,000, printed under a note ("Net rent × YP (4.2%)") that reads like an independent
+  capitalisation. Both demo deals showed it, Old Brewery Quarter included — its eight tenancies
+  are in the sales module, not the appraisal's income input, so its "cross-check" was also the
+  Market Value divided by purchaser's costs.
+  THE CERTIFICATE ALREADY CONTRADICTED ITSELF, which is what makes this a defect rather than a
+  judgement call: page 2 prints, from `valuationConfidence`, "a confidence grade under the RICS
+  framework requires market evidence, and the opinion above rests on the development appraisal
+  alone", and page 4 then asserts primary reliance on the comparable method. One document, both
+  statements, two pages apart, under a signature. The convention was three lines above
+  `compApproach` in the same file — nulls where there is nothing to grade, "and every panel below
+  prints its `note` instead of a figure it cannot support". The reconciliation page was the panel
+  that did not; the "Indicated value range" row has always said "Not assessed — no comparable
+  evidence", and the "Estimated market rent" row beside it printed the rent run backwards out of
+  the capital value, which now says the same thing.
+  THE JUDGEMENT WITH BOUNDARIES is `approachShare`'s restated for weights that are PRINTED rather
+  than entered: an approach with no evidence of its OWN was not applied, which is not a weighting
+  of nil, so it carries no figure, no bar and no weight — and the approaches that WERE applied are
+  renormalised to total exactly 100, because the alternative leaves three weights summing to 30
+  under a heading that invites the reader to add them up. Rounding goes to the LARGEST REMAINDER,
+  which is where this departs from `tradeBudgets` on purpose and the test says why: there the
+  residual is pennies against a build cost and the last package absorbing it is invisible, while
+  these are percentages a reader compares with each other, and handing the last approach two whole
+  points it did not earn is a visible distortion of the weighting on a signed valuation (measured:
+  the last-takes-residual rule gives 66/34 where the remainder rule gives 67/33). A deal with
+  evidence does not move — the identity case asserts 70/20/10 stays 70/20/10.
+  FIVE MUTANTS, five killed, and the fifth took a correction first: `invApplied` forced true died
+  on a RENDER THROW rather than on the claim, because the note read `inv!.netRent` behind a boolean
+  the type system does not narrow through. The predicate carries the value now
+  (`invEvidence ?? null`), so the same mutation fails on the assertion it is meant to fail on, and
+  a future edit cannot take the page down. WHAT THIS BROKE and why the breakage was the guard's
+  premise rather than its claim: `rics-regulation.spec.ts` asserted `toHaveLength(3)` on "three
+  weighted approaches", which is now three CARDS of which only the applied ones carry a weight. Its
+  real claim — that a page calling its conclusion a reconciliation must have weights that produce it
+  — still holds; the count is kept as anti-vacuity teeth in the form applied + not-applied = 3, so a
+  card silently vanishing cannot read as an honest absence. Two things that comment got wrong are
+  recorded there: it credited `screens.spec.ts` with pinning the count, and `screens.spec.ts` pins
+  no such thing; and `filter({ hasText: /^Comparable\b/ })` looks right and silently loses exactly
+  the cards that matter, because Playwright filters on textContent where "Comparable" runs straight
+  into "Not applied" with no separator and `\b` needs a boundary two joined words do not give. The
+  cards are read by testid and parsed from their own text now. NOT REACHED, and said rather than
+  implied: whether the figure an APPLIED approach prints is the right one. That it was not derived
+  from the conclusion is checkable, because the circle is in the code; that the comparables behind
+  it are the right comparables is `comp-proximity`'s question and a valuer's.
 - **A share is only a share if the shares add up** (`web/src/lib/reconciliation.test.ts`).
   The workbench reconciles up to three approaches — sales comparison, cost, income — each with
   a value and a weight, into the Market Value opinion that goes on to the Red Book. It had
