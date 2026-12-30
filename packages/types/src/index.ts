@@ -235,7 +235,7 @@ export const zExtraction = z.object({
 export type Extraction = z.infer<typeof zExtraction>;
 
 export const zWhatIfResponse = z.object({
-  changes: z.record(z.unknown()),
+  changes: z.record(z.string(), z.unknown()),
   reply: z.string(),
 });
 
@@ -262,4 +262,4 @@ export * from './integrations.js';
 
 
 /** Optional in old reviews: absence means unknown, never inferred from a matching value. */
-export const zAssumptionOrigins = z.record(z.enum(Object.keys(ASSUMPTION_FIELDS) as [AssumptionField, ...AssumptionField[]]), z.enum(ASSUMPTION_ORIGINS));
+export const zAssumptionOrigins = z.partialRecord(z.enum(Object.keys(ASSUMPTION_FIELDS) as [AssumptionField, ...AssumptionField[]]), z.enum(ASSUMPTION_ORIGINS));

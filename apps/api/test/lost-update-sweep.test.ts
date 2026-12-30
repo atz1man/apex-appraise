@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { kindOf, innerOf, shapeOf, wraps } from './zod-shape.js';
 import { appRouter } from '../src/router.js';
 
 /**
@@ -46,34 +47,35 @@ const comparesSnapshot = (src: string) => /updateMany\(\{\s*where:\s*\{[^}]*\.\.
   && /if\s*\(changed\.count !== 1\)\s*throw new [\w.]*TRPCError\(\{\s*code:\s*['"]CONFLICT['"]/.test(src);
 
 const unwrap = (schema: z.ZodTypeAny | undefined): z.ZodTypeAny | undefined => {
-  const def = (schema as unknown as { _def: Record<string, any> })?._def;
-  if (!def) return undefined;
-  if (['ZodOptional', 'ZodNullable', 'ZodDefault'].includes(def.typeName)) return unwrap(def.innerType);
-  if (def.typeName === 'ZodEffects') return unwrap(def.schema);
-  return schema;
+  if (!schema || !kindOf(schema)) return undefined;
+  const inner = innerOf(schema);
+  return inner ? unwrap(inner) : schema;
 };
 
 /** the fields a caller could be merely HOLDING — ids and stamps are not */
 const heldFields = (schema: z.ZodTypeAny | undefined): Array<[string, z.ZodTypeAny]> => {
   const s = unwrap(schema);
-  const def = (s as unknown as { _def: Record<string, any> })?._def;
-  if (def?.typeName !== 'ZodObject') return [];
+  if (kindOf(s) !== 'object') return [];
   // ids and the stamp only. Anything else is a judgement, and a judgement
   // belongs in HOLDS_NOTHING where somebody has to write it down — not hidden
   // in the walker where it would quietly exempt whole procedures.
-  return Object.entries(def.shape() as Record<string, z.ZodTypeAny>).filter(
+  return Object.entries(shapeOf(s)).filter(
     ([k]) => !/^(id|.*Id|expectedUpdatedAt)$/.test(k),
   );
 };
 
-const isOptional = (f: z.ZodTypeAny) => {
-  const t = (f as unknown as { _def: { typeName: string } })._def.typeName;
-  return t === 'ZodOptional' || t === 'ZodNullable' || t === 'ZodDefault';
-};
-const hasDefault = (f: z.ZodTypeAny) => {
-  const def = (f as unknown as { _def: Record<string, any> })._def;
-  if (def.typeName === 'ZodDefault') return true;
-  if (def.typeName === 'ZodOptional' || def.typeName === 'ZodNullable') return hasDefault(def.innerType);
+const isOptional = (f: z.ZodTypeAny) => ['optional', 'nullable', 'default', 'prefault'].includes(kindOf(f));
+/**
+ * `prefault` counts beside `default`, and that is the whole point of naming it
+ * here: zod 4 made `.default()` short-circuit — it hands back the literal value
+ * without parsing it — so `.prefault()` is what `.default()` used to mean, and
+ * it is the form that still materialises the key. A walker that knew only
+ * `default` would read a prefaulted field as supplying nothing.
+ */
+const hasDefault = (f: z.ZodTypeAny): boolean => {
+  const kind = kindOf(f);
+  if (kind === 'default' || kind === 'prefault') return true;
+  if (kind === 'optional' || kind === 'nullable') return hasDefault(innerOf(f) as z.ZodTypeAny);
   return false;
 };
 
@@ -170,9 +172,8 @@ describe('every mutation that writes back a row somebody was holding', () => {
        */
       const defaultedWithin = (f: z.ZodTypeAny): string[] => {
         const inner = unwrap(f);
-        const d = (inner as unknown as { _def: Record<string, any> })?._def;
-        if (d?.typeName !== 'ZodObject') return [];
-        return Object.entries(d.shape() as Record<string, z.ZodTypeAny>)
+        if (kindOf(inner) !== 'object') return [];
+        return Object.entries(shapeOf(inner))
           .filter(([, v]) => hasDefault(v))
           .map(([k]) => k);
       };
@@ -201,8 +202,7 @@ describe('every mutation that writes back a row somebody was holding', () => {
        */
       const weight = (f: z.ZodTypeAny): number => {
         const inner = unwrap(f);
-        const d = (inner as unknown as { _def: Record<string, any> })?._def;
-        if (d?.typeName !== 'ZodObject') return 1;
+        if (kindOf(inner) !== 'object') return 1;
         /**
          * Only the REQUIRED members. A nested object whose every member is
          * optional IS a patch — `deals.update` sends exactly the keys that
@@ -210,7 +210,7 @@ describe('every mutation that writes back a row somebody was holding', () => {
          * counting its five optional members would have flagged the one
          * procedure that had this right from the start.
          */
-        return Object.values(d.shape() as Record<string, z.ZodTypeAny>).filter((v) => !isOptional(v)).length;
+        return Object.values(shapeOf(inner)).filter((v) => !isOptional(v)).length;
       };
       const required = held.filter(([, f]) => !isOptional(f));
       const heldValues = required.reduce((n, [, f]) => n + weight(f), 0);
