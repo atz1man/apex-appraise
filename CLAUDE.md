@@ -41,7 +41,7 @@ memory, or commits between the two.
   why): in UTC or London a test asserting "30 June" passes whether or not the code pins a
   zone, so the guard would be decoration.
   A judgement worth testing at its boundaries gets lifted out of the component that cannot be.
-- `cd apps/web && npx playwright test` — e2e (227, incl. a both-theme WCAG contrast sweep; needs web 5273 + api 4100 running).
+- `cd apps/web && npx playwright test` — e2e (228, incl. a both-theme WCAG contrast sweep; needs web 5273 + api 4100 running).
 - `pnpm --filter @apex/mcp-server test` — MCP server tests (17), driven over a real
   in-memory transport with a real client rather than by calling the handlers: what can be
   wrong is the WIRING — a schema that will not accept what a model would sensibly send, a
@@ -839,6 +839,40 @@ the point, so read the failure rather than adding an exemption.
   pack's `heading` prop passes this sweep and fails `e2e/headings.spec.ts` on
   `/portfolio/pack` with "Expected 1, Received 0" — the browser walk is the other half, and
   it is the half that counts what is rendered.
+- **A client-facing screen keeps its outline in the state a client meets when something is
+  wrong** (a case in `e2e/headings.spec.ts`). Measured in the browser on 30 December: the buyer
+  portal, opened by a member of the firm, rendered `heads: []` — not one heading of any level on
+  the whole page — where the same screen opened by the buyer it belongs to renders
+  h1 → h2 → h2 → h2. Both portals head their refusal with a styled `<div>` and keep their `h1`
+  in the populated branch, and neither is in `FRAME_HEADING`, so nothing supplied one either.
+  These are the screens read by people who do not work at the firm, with nobody to ask how the
+  page is laid out, and that is the page they reach on the day their purchase or their statement
+  will not load. `screen-heading` passes it and says why in its own comment: a static presence
+  check cannot see a render branch, and both FILES do contain an `<h1` — this is
+  `FundingPack.tsx`'s recorded defect in MIRROR IMAGE, where the `<h1` lived in the empty state
+  and the populated pack rendered none. The browser walk beside it never opened either portal,
+  because it signs in as the FIRM, so every assertion it made was about the populated branch.
+  Two states reached two ways, because they are two defects: FORBIDDEN needs no stub, since a
+  member of the firm is not a buyer and opening the portal IS that state, while the failure
+  branch is refused the way `load-failure.spec.ts` refuses every other screen's. Both mutants
+  recorded and both killed — each portal's `h1` put back to a `<div>`.
+  Two more things the same measurement found, in the same two files. The investor portal's
+  branch was `error || !inv` printing "your investor account isn't linked to a position yet",
+  which is the conflation `lib/load-failure.ts` was written to end, with that module's own
+  comment naming this shape: it merges a query that FAILED with a holding that is genuinely
+  absent and then asserts the second, so an LP reading it during an outage was told in the
+  firm's own voice that they hold nothing, when they may hold millions — and the remedies
+  differ, one being waited out and the other a telephone call. Both portals read the failure
+  through `loadFailure` now, EXCEPT its FORBIDDEN wording, which tells the reader to ask an
+  admin of the workspace and is written for a colleague rather than for somebody's buyer; that
+  sentence stays the portal's own. And "contact your sales progressor" survived in three places
+  after `client-contact` removed the invented "Sarah Reeve · Sales progressor" card — a role
+  nothing in the schema stores and nothing in the product now names, on the one screen whose
+  whole job is to say what to do next. `client-contact` cannot see it and should not be widened
+  to: its rule keys on a `tel:`/`mailto:` followed by a literal, because a contact DETAIL has
+  the shape of a protocol, and the test already records that an invented NAME is beyond a static
+  matcher. A bare ROLE is the same kind of thing. The new case asserts the string is gone from
+  the rendered page instead.
 - `symbol-buttons` (web suite) — a control whose only label is a symbol has no name.
   `accessible-names` covers what a person TYPES into (`input`, `select`, `textarea`) and says
   nothing about buttons, which had the same defect in disguise: "×" is a text node, so every

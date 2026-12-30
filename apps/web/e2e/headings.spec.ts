@@ -128,3 +128,66 @@ test('every screen has one h1, on a deal with a saved appraisal', async ({ page 
     });
   }
 });
+
+/**
+ * The two CLIENT-facing screens, in the state a client meets when something is
+ * wrong — which is the state neither half of this rule could see.
+ *
+ * The walk above signs in as the FIRM and never opens either portal, so every
+ * assertion it makes is about the populated branch. `lib/screen-heading.test.ts`
+ * cannot see a branch at all: `BuyerPortal.tsx` and `InvestorPortal.tsx` each
+ * contain an `<h1`, and each put it in the statement rather than in the refusal.
+ * Measured in the browser on 30 December: `/portal/buyer`, opened by a member of
+ * the firm, rendered `heads: []` — not one heading of any level on the whole
+ * page, where the same screen opened by the buyer it belongs to renders
+ * h1 → h2 → h2 → h2. Neither portal is in `FRAME_HEADING`, so nothing supplied
+ * one either. These are the screens read by people who do not work at the firm,
+ * with nobody to ask how the page is laid out, and this is the page they reach
+ * on the day their purchase or their statement will not load.
+ *
+ * Two states, reached two different ways, because they are two different
+ * defects. FORBIDDEN is real and needs no stub — a member of the firm is not a
+ * buyer, so signing in normally and opening the buyer portal IS that state. The
+ * failure branch is reached by refusing the query, the way `load-failure.spec.ts`
+ * reaches every other screen's.
+ */
+async function refuseQueries(page: Page) {
+  await page.route('**/trpc/**', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const ops = (new URL(route.request().url()).pathname.split('/trpc/')[1] ?? '').split(',').length;
+    const one = { error: { json: { message: 'boom', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } } } };
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify(Array.from({ length: Math.max(1, ops) }, () => one)) });
+  });
+}
+
+test('a client-facing portal keeps its outline when it cannot show anything', async ({ page }) => {
+  test.setTimeout(60_000);
+  await signIn(page);
+
+  // FORBIDDEN: a member of the firm holds no reserved plot, so this is the
+  // real refusal, rendered by the real server.
+  await page.goto('/portal/buyer');
+  await expect(page.getByText('This portal is for buyers')).toBeVisible();
+  await expect(
+    page.locator('h1'),
+    'the buyer portal renders no h1 when the viewer holds no plot — a client reaching it by screen reader finds no outline at all',
+  ).toHaveCount(1);
+
+  // and it does not tell the reader to contact a role this product never names:
+  // `lib/client-contact.test.ts` removed the invented "Sarah Reeve · Sales
+  // progressor" card, and nothing in the schema stores a progressor.
+  await expect(page.getByText(/sales progressor/i)).toHaveCount(0);
+
+  // The failure branch of each portal, refused rather than forbidden.
+  await refuseQueries(page);
+  for (const route of ['/portal/buyer', '/portal/investor']) {
+    await test.step(route, async () => {
+      await page.goto(route);
+      await expect(
+        page.locator('h1'),
+        `${route} renders no h1 when its query fails`,
+      ).toHaveCount(1, { timeout: 15_000 });
+      await expect(page.locator('h1')).not.toBeEmpty();
+    });
+  }
+});

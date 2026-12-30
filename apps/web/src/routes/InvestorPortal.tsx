@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { brand, brandInk, neutral, onFill, status as statusTokens } from '@apex/ui-tokens';
 import { clearSession, getPrincipal, trpc } from '../lib/trpc';
+import { loadFailure } from '../lib/load-failure';
 import { fM, fmtBytes } from '../lib/format';
 import { formatPct } from '@apex/appraisal-engine';
 import { Avatar, Button, Icon, Skeleton, SkeletonRows, Td, Th, TopBar } from '../components/ui';
@@ -115,10 +116,34 @@ export default function InvestorPortal() {
             </div>
           </div>
         ) : error || !inv ? (
+          /*
+           * Two different facts wearing one sentence, which is the conflation
+           * `lib/load-failure.ts` was written to end and whose own comment names
+           * this shape. `error || !inv` merges a query that FAILED with a holding
+           * that is genuinely absent, and then asserted the second of them —
+           * "your investor account isn't linked to a position yet" — so an LP
+           * reading it during an outage was told, in the firm's own voice, that
+           * they hold nothing. They may hold millions. The remedy differs too:
+           * one is waited out, the other is a telephone call.
+           *
+           * It is also a SCREEN and headed itself with a styled `<div>`, so this
+           * state rendered no heading of any level while the statement below it
+           * has its `h1` — the same defect as the buyer portal's refusal, found
+           * in the same measurement, and invisible to `screen-heading` for the
+           * same reason: the file does contain an `<h1`.
+           *
+           * `loadFailure`'s FORBIDDEN wording is not used, as on the buyer portal:
+           * it tells the reader to ask an admin of the workspace, which is written
+           * for a colleague and not for somebody's investor.
+           */
           <div className="mt-14 max-w-md mx-auto bg-surface border border-border-strong rounded-panel shadow-rest p-6 text-center">
-            <div className="text-[15px] font-semibold">We couldn't load your statement</div>
+            <h1 className="text-[15px] font-semibold">
+              {!error ? 'No position on your account yet' : loadFailure(error, 'statement').title}
+            </h1>
             <p className="mt-2 text-[12.5px] text-ink-2b leading-relaxed">
-              Your investor account isn't linked to a position yet. Please contact your manager and we'll put it right.
+              {!error
+                ? "Your investor account isn't linked to a position yet. Please contact the managing firm and we'll put it right."
+                : loadFailure(error, 'statement').detail}
             </p>
             <div className="mt-4 flex justify-center">
               <Button variant="secondary" onClick={signOut}>
