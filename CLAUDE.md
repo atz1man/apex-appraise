@@ -873,6 +873,34 @@ the point, so read the failure rather than adding an exemption.
   the shape of a protocol, and the test already records that an invented NAME is beyond a static
   matcher. A bare ROLE is the same kind of thing. The new case asserts the string is gone from
   the rendered page instead.
+- **STILL OPEN — three screens render an EMPTY BODY when their queries fail.** Measured on
+  30 December with every tRPC GET answered 500, waiting for the pulse to stop rather than
+  sleeping (the correction `load-failure.spec.ts` records): the deal OVERVIEW, the valuation
+  WORKBENCH and `/calendar` render the top bar and the nav and nothing else — no heading of any
+  level, no failure, no skeleton. Two things were fixed in the same sitting and neither closes
+  this. `EmptyState` takes a `level` now, because its title was a `<div>`: right for a panel
+  inside a page, wrong when that state IS the page, so `/portfolio/pack` and the overview's own
+  failure branch rendered a screen with no outline (`Panel`'s settled convention, same classes
+  on the heading so not a pixel moves). And the workbench's guard was `!deal || …Loading ||
+  !hydrated`, true of an ERROR as well as of a load, with `deals.get` destructuring no `error`
+  at all — so the screen that produces the Market Value opinion span for ever; it separates the
+  two now, which is `load-failure.ts`'s conflation found for the THIRD time.
+  What remains is a different shape and the reason it is recorded rather than patched: the
+  overview's `h1` reads `{deal.name}`, so a `deal` that is undefined while NEITHER loading nor
+  errored throws inside render, and React unmounts the tree — which is exactly a body with only
+  the chrome left, the failure mode `icon-tables` records about a missing glyph taking the home
+  screen down. The state is reachable because React Query serves a cached deal and refetches on
+  mount, so the three flags can disagree. Diagnosing which flag is wrong on each of the three
+  needs more than the measurement establishes, and guessing at it would be the invention this
+  file warns about everywhere else.
+  A guard was WRITTEN for this and deliberately NOT committed, because it is red: a case in
+  `e2e/headings.spec.ts` walking every route with the GETs refused and asserting one `h1` plus
+  that the page stopped loading. It correctly names all three. Shipping a knowingly-red test
+  blocks every merge, and weakening it to pass is the defect; so it waits for the fix rather
+  than the other way round. Its own first version is worth keeping in mind: it counted straight
+  after `page.goto` and reported `/` and `/board` — whose heading the FRAME supplies — because
+  the query client retries once and a count inside that window measures the LOAD, not the
+  failure.
 - `symbol-buttons` (web suite) — a control whose only label is a symbol has no name.
   `accessible-names` covers what a person TYPES into (`input`, `select`, `textarea`) and says
   nothing about buttons, which had the same defect in disguise: "×" is a text node, so every

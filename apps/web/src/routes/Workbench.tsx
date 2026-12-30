@@ -4,6 +4,7 @@ import { trpc } from '../lib/trpc';
 import { useUnsavedWarning } from '../lib/unsaved';
 import { formatMoneyFull, n0 } from '../lib/format';
 import { useUnits } from '../lib/region';
+import { loadFailure } from '../lib/load-failure';
 import { approachShare } from '../lib/reconciliation';
 import { Button, Dot, EmptyState, Panel, Skeleton, SkeletonRows, StatCard, Td, Th, TopBar } from '../components/ui';
 import { InspectionConflict } from '../components/InspectionConflict';
@@ -27,7 +28,7 @@ export default function Workbench() {
   const U = useUnits();
   const { dealId = '' } = useParams();
   const utils = trpc.useUtils();
-  const { data: deal } = trpc.deals.get.useQuery(dealId, { enabled: !!dealId });
+  const { data: deal, error: dealError, refetch: refetchDeal } = trpc.deals.get.useQuery(dealId, { enabled: !!dealId });
   const { data: inspection, isLoading: inspLoading } = trpc.inspections.get.useQuery(dealId, { enabled: !!dealId });
   const { data: compsData, isLoading: compsLoading } = trpc.comparables.list.useQuery(dealId, { enabled: !!dealId });
   const { data: appraisal, isLoading: apprLoading } = trpc.appraisal.getCurrent.useQuery(dealId, { enabled: !!dealId });
@@ -167,6 +168,40 @@ export default function Workbench() {
   const marker = rangeLow != null && rangeHigh != null && rangeHigh > rangeLow
     ? Math.max(4, Math.min(96, ((reconciled - rangeLow) / (rangeHigh - rangeLow)) * 100))
     : 50;
+
+  /*
+   * A failure is not a load, and this screen could not tell them apart.
+   *
+   * The guard below is `!deal || …Loading || !hydrated`, which is true of an
+   * ERROR as well as of a load — the exact conflation `lib/load-failure.ts` was
+   * written to end, named in its own comment about the funding pack and found
+   * again on Benchmarking by `e2e/load-failure.spec.ts`. This is the third
+   * instance, and the worst placed: `deals.get` destructured no `error` at all,
+   * so on a refused query `deal` stays undefined, the effect at the top returns
+   * early and never sets `hydrated`, and the screen that produces the Market
+   * Value opinion SPINS FOR EVER with nothing saying why.
+   *
+   * Measured on 30 December with every tRPC GET answered 500: no heading of any
+   * level and no failure anywhere on the page, indefinitely.
+   */
+  if (dealError) {
+    const failure = loadFailure(dealError, 'deal');
+    return (
+      <div className="min-h-screen">
+        <TopBar crumb="Valuation workbench" />
+        <DealNav dealId={dealId} active="workbench" />
+        <main className="max-w-[720px] mx-auto px-4 sm:px-6 py-16">
+          <EmptyState
+            level={1}
+            title={failure.title}
+            cta={failure.retry ? <Button onClick={() => void refetchDeal()}>Try again</Button> : undefined}
+          >
+            <span data-testid="workbench-error" data-kind={failure.kind}>{failure.detail}</span>
+          </EmptyState>
+        </main>
+      </div>
+    );
+  }
 
   if (!deal || inspLoading || compsLoading || apprLoading || !hydrated) {
     return (

@@ -577,6 +577,7 @@ export function EmptyState({
   error,
   what,
   onRetry,
+  level,
 }: {
   icon?: ReactNode;
   title?: ReactNode;
@@ -589,7 +590,31 @@ export function EmptyState({
   what?: string;
   /** re-run the query; the control appears only when the failure is retryable */
   onRetry?: () => void;
+  /**
+   * The heading level this state's title carries, when this state IS the screen.
+   *
+   * Default: none, a `<div>`, exactly as before — because the usual caller is a
+   * panel INSIDE a populated page, where the page has its own `h1` and the
+   * card's name is already a heading (`section-name`), so promoting this would
+   * give the screen a second `h1` and split its outline in two, which
+   * `e2e/headings.spec.ts` forbids in as many words.
+   *
+   * `level={1}` is for the callers that return this as the WHOLE page from a
+   * failure branch. Measured on 30 December with every tRPC GET refused: three
+   * screens then rendered no heading of ANY level — `/portfolio/pack`, the
+   * valuation workbench, and `/deal/:dealId`, which is the screen a deal opens
+   * on. That is cycle 3's portal defect one layer in, and nothing could see it:
+   * `screen-heading` is a static presence check and each of those files does
+   * contain an `<h1`, in its populated branch, while the browser walk beside it
+   * only ever drove the populated state.
+   *
+   * The classes are the SAME on the heading as on the div, for the reason
+   * `section-name` records about `titleClassName`: wrapping the span in a
+   * class-less heading takes the inherited line box instead and moves the row.
+   */
+  level?: 1 | 2 | 3;
 }) {
+  const Heading = level ? (`h${level}` as 'h1' | 'h2' | 'h3') : 'div';
   if (error) {
     const f = loadFailure(error, what ?? 'data');
     return (
@@ -599,7 +624,7 @@ export function EmptyState({
         role="alert"
         className="border border-dashed border-[rgb(var(--dashed,218_217_210))] rounded-[18px] py-10 px-6 flex flex-col items-center gap-1.5 text-center"
       >
-        <div className="text-[14px] font-semibold text-ink-2 tracking-[-0.2px]">{f.title}</div>
+        <Heading className="text-[14px] font-semibold text-ink-2 tracking-[-0.2px]">{f.title}</Heading>
         <div className="text-[12.5px] text-ink-3b leading-relaxed max-w-[360px]">{f.detail}</div>
         {f.retry && onRetry && (
           <div className="mt-2.5">
@@ -616,7 +641,7 @@ export function EmptyState({
           {icon}
         </div>
       )}
-      {title && <div className="text-[14px] font-semibold text-ink-2 tracking-[-0.2px]">{title}</div>}
+      {title && <Heading className="text-[14px] font-semibold text-ink-2 tracking-[-0.2px]">{title}</Heading>}
       <div className="text-[12.5px] text-ink-3b leading-relaxed max-w-[360px]">{children}</div>
       {cta && <div className="mt-2.5">{cta}</div>}
     </div>
