@@ -15,7 +15,7 @@
     "./assumption-origins": "./src/assumption-origins.ts"
   },
   "dependencies": {
-    "zod": "^3.23.8",
+    "zod": "^4.6.6",
     "@apex/appraisal-engine": "workspace:*"
   }
 }

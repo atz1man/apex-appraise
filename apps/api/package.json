@@ -29,7 +29,7 @@
     "playwright": "^1.61",
     "superjson": "^2.2.1",
     "undici": "^7",
-    "zod": "^3.23.8"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/jsonwebtoken": "^9.0.7",
