@@ -187,11 +187,16 @@ test('the Red Book does not call its conclusion a reconciliation unless the weig
    * `appliedWeights` landed it is three CARDS, of which only the approaches that
    * were applied carry a weight, so on this deal it is two weighted and one
    * reading "Not applied" (the investment method, there being no rent roll). The
-   * stale half of that comment is also worth recording: it credited
-   * screens.spec.ts with pinning the count, and screens.spec.ts pins no such
-   * thing. What the count is FOR is that a card silently vanishing must not read
-   * as an honest absence, so all three are still accounted for and at least one
-   * must carry a weight, or the blend below is computed over nothing.
+   * comment credited screens.spec.ts with pinning the count, and I wrote in the
+   * commit and in CLAUDE.md that it pins no such thing. IT DOES — "the approaches
+   * panel weights the investment method by how income-led the scheme is", which
+   * read every "Weight N%" on the page in order and indexed position 2. I had
+   * grepped that file with a `head -10` and reported the absence of what the
+   * truncation hid, then shipped it; CI failed on it twenty minutes later. The
+   * original comment was right and the correction was the error.
+   * What the count is FOR is that a card silently vanishing must not read as an
+   * honest absence, so all three are still accounted for and at least one must
+   * carry a weight, or the blend below is computed over nothing.
    */
   expect(approaches.length + notApplied, 'a Red Book approach card has gone missing').toBe(3);
   expect(approaches.length, 'no approach on the page carries a weight').toBeGreaterThan(0);

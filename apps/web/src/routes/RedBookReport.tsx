@@ -806,10 +806,11 @@ export default function RedBookReport() {
                 evidence of value for property of this class.{' '}
               </>
             )}
-            {compApproach !== null && invApplied && investmentWeight >= 30 ? (
+            {invApplied && (shown[2].weight ?? 0) >= 30 ? (
               <>
                 A substantial part of the scheme is held and let, so the <b className="font-semibold">investment method</b> is
-                afforded material weight alongside it; depreciated replacement cost is a cross-check only.
+                afforded material weight{compApproach !== null ? ' alongside it' : ''}; depreciated replacement cost is a
+                cross-check only.
               </>
             ) : invApplied ? (
               <>The depreciated replacement cost and investment methods have been prepared as cross-checks and are afforded limited weight.</>

@@ -1468,12 +1468,24 @@ the point, so read the failure rather than adding an exemption.
   weighted approaches", which is now three CARDS of which only the applied ones carry a weight. Its
   real claim — that a page calling its conclusion a reconciliation must have weights that produce it
   — still holds; the count is kept as anti-vacuity teeth in the form applied + not-applied = 3, so a
-  card silently vanishing cannot read as an honest absence. Two things that comment got wrong are
-  recorded there: it credited `screens.spec.ts` with pinning the count, and `screens.spec.ts` pins
-  no such thing; and `filter({ hasText: /^Comparable\b/ })` looks right and silently loses exactly
-  the cards that matter, because Playwright filters on textContent where "Comparable" runs straight
-  into "Not applied" with no separator and `\b` needs a boundary two joined words do not give. The
-  cards are read by testid and parsed from their own text now. NOT REACHED, and said rather than
+  card silently vanishing cannot read as an honest absence. Two more things, and the first is MY OWN ERROR
+  corrected a cycle later: I wrote here that `screens.spec.ts` pins no such count. IT DOES — "the
+  approaches panel weights the investment method by how income-led the scheme is" read every
+  "Weight N%" in order and indexed position 2, and asserted `[70, 20, 10]` for a pure sales scheme.
+  I had grepped that file with a `head -10`, reported the absence of what the truncation hid, and
+  shipped it; CI failed on it twenty minutes later, which is the only reason it was caught. The
+  instrument lesson this work keeps relearning, in its cheapest possible form — a truncated grep is
+  a measurement too. That case reads the weights BY NAME now and asserts they total 100, plus
+  Comparable 78 / DRC 22 / Investment not applied for a scheme with no let element, which is 70/90
+  and 20/90 renormalised. Fixing it also found a real regression in the fix itself: the methodology
+  prose made the "a substantial part of the scheme is held and let" sentence conditional on the
+  COMPARABLE method being applied, so Kingsway — 76% investment weight, a genuine rent roll of
+  £190,796 over 12,600 ft² — stopped saying the one thing most worth saying about it. The two
+  statements are independent and are written that way now. And `filter({ hasText: /^Comparable\b/ })`
+  looks right and silently loses exactly the cards that matter, because Playwright filters on
+  textContent where "Comparable" runs straight into "Not applied" with no separator and `\b` needs a
+  boundary two joined words do not give. The cards are read by testid and parsed from their own text
+  now. NOT REACHED, and said rather than
   implied: whether the figure an APPLIED approach prints is the right one. That it was not derived
   from the conclusion is checkable, because the circle is in the code; that the comparables behind
   it are the right comparables is `comp-proximity`'s question and a valuer's.
