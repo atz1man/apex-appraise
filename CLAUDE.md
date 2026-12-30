@@ -32,16 +32,16 @@ memory, or commits between the two.
 - `pnpm install && pnpm db:push && pnpm seed && pnpm dev` — full local start.
 - `pnpm --filter @apex/appraisal-engine test` — engine tests (319; golden Bournemouth fixture
   locked to the penny — GDV £4,278,000, residual £406,711.36, PoC 25%).
-- `cd apps/api && npx vitest run` — API tests (1583). See the container gotcha below before
+- `cd apps/api && npx vitest run` — API tests (1585). See the container gotcha below before
   trusting a green run.
-- `cd apps/web && npx vitest run` — web unit tests (435): the pure decision modules in
+- `cd apps/web && npx vitest run` — web unit tests (466): the pure decision modules in
   `src/lib` (words, report-dates, valuation-confidence, situation, oneEngine, exportXlsx,
-  firm-day, read-only, drawn-basis, photo-queue, photo-drain, sso-recovery, sso-enforce, comp-proximity, approval-check, pack-pagination, pack-relayout, load-failure, valuer, client-contact, landing-claims, upload-failure, auto-defaults, working-deal, starting-income, review-source-versions, region, uk-regions, focus-trap, outline, section-name) plus the `no-raw-hex`, `asset-classes`, `hooks-order`, `route-reachable`,
+  firm-day, read-only, drawn-basis, reconciliation, field-valuation, photo-queue, photo-drain, sso-recovery, sso-enforce, comp-proximity, approval-check, pack-pagination, pack-relayout, load-failure, valuer, client-contact, landing-claims, upload-failure, auto-defaults, working-deal, starting-income, review-source-versions, region, uk-regions, focus-trap, outline, section-name) plus the `no-raw-hex`, `asset-classes`, `hooks-order`, `route-reachable`,
   `accessible-names`, `icon-tables`, `page-title`, `dialogs`, `destructive`, `unsaved`, `announcements`, `symbol-buttons`, `headings`, `screen-heading` and `write-controls` sweeps. The suite runs under `TZ=America/New_York` on purpose (`vite.config.ts` says
   why): in UTC or London a test asserting "30 June" passes whether or not the code pins a
   zone, so the guard would be decoration.
   A judgement worth testing at its boundaries gets lifted out of the component that cannot be.
-- `cd apps/web && npx playwright test` — e2e (227, incl. a both-theme WCAG contrast sweep; needs web 5273 + api 4100 running).
+- `cd apps/web && npx playwright test` — e2e (233, incl. a both-theme WCAG contrast sweep; needs web 5273 + api 4100 running).
 - `pnpm --filter @apex/mcp-server test` — MCP server tests (17), driven over a real
   in-memory transport with a real client rather than by calling the handlers: what can be
   wrong is the WIRING — a schema that will not accept what a model would sensibly send, a
@@ -221,6 +221,31 @@ the point, so read the failure rather than adding an exemption.
   stale and an exemption that silently stops matching is worse than none. The call's extent is
   matched by PARENTHESES, not a character window — `upload-failure`'s own first version is the
   standing reminder — with a case pinning that a nested `ids.map(…)` does not end it early.
+- **A sweep keyed on a VARIABLE NAME walked the public API and saw nothing** (`list-order.test.ts`).
+  The rule above it is this repo's own: a list of rows this server hands out is ORDERED, because
+  Postgres guarantees no row order and an UPDATE moves the row. Its matcher read
+  `prisma.<model>.findMany(` — and `public-api.ts` takes its client as a PARAMETER
+  (`registerPublicApi(app, db = defaultPrisma)`, injected so a test can hand it a throwaway
+  database), so every read in that file is `db.…`. Measured on 30 December: the sweep walks every
+  file under `src`, and in the one file a CUSTOMER'S OWN SYSTEM reads it matched none of the SEVEN
+  calls there, four of them unordered. A walk that reads a file and matches nothing in it reports
+  success for a question it never asked — the empty-file-list failure keyed on a variable name
+  instead, and the injection that caused it is good practice, which is exactly why no one would
+  look. Measured across the tree: 73 reads go through `prisma`, 6 through `db`, 1 through `tx`.
+  The receiver is out of the pattern now, and the file is asserted REACHED (at least five calls
+  found in it) rather than merely swept, because a file that drops back out would leave the walk
+  green over a smaller tree — the same floor `one-engine-sweep` keeps on its directory list.
+  Of the four it then found, two were observable and two were not, which is the classification the
+  rule demands rather than assumes. `/api/v1/webhooks` is handed to the caller AS IT STANDS and
+  `recordAttempt` updates an endpoint row on every delivery, so a customer's list reshuffled each
+  time one of their own endpoints was posted to — ordered by `createdAt` then `id`. The exposure
+  deals read is ordered too, for a narrower reason worth writing down: `aggregateExposure` sorts
+  the positions it returns by facility, so the read's order is MOSTLY unobservable — mostly,
+  because `Array.sort` is stable and two schemes with the same facility to the penny would fall
+  back to whatever the database returned. The cost packages and bank accounts beside them are
+  keyed into maps and summed, so they take written exemptions. Three mutants, three killed: the
+  receiver put back in the pattern (named by both the new matcher case and the public-api floor),
+  the webhooks `orderBy` removed, and an exemption reduced to one word.
 - **An upload that fails says so** (`web/src/lib/upload-failure.test.ts`). tRPC mutations get this
   free — the link chain toasts a rejection into the live regions `announcements` mounted — but the
   four places this app POSTs a FILE are raw `fetch` calls outside that chain. Three reported a
@@ -438,6 +463,39 @@ the point, so read the failure rather than adding an exemption.
   proven there. STILL OPEN: the drain writes an uploaded id into local `rooms` state, so a
   photograph that lands after the inspection was last saved reaches the server on the NEXT save —
   there is no background re-save of an inspection nobody is looking at.
+- **The field app offers no value the evidence has not produced**
+  (`web/src/lib/field-valuation.ts` + `.test.ts` + `e2e/field-valuation.spec.ts`). An inspection's
+  `reconciledValue` is the surveyor's opinion of Market Value: saved on the record, sent to the
+  workbench, and the workbench's reconciliation is what reaches the Red Book — so whatever sits in
+  that box when they press Send is a professional opinion with their name on it. Measured in the
+  browser on 30 December at 420px, `/field?dealId=…` on Kingsway Retail Units, a seeded scheme with
+  NO comparables: the valuation screen opened holding **£3,596,358**, beside its own two statements
+  that nothing supported it — "No evidence confidence" in the same card, "Comparables · 0" in the
+  readiness list — and ticked **"Reconciled value set"** in that same list. That figure is the
+  deal's GDV, the gross development value of the COMPLETED SCHEME, because the opening effect read
+  `indicated > 0 ? indicated : Math.round(deal?.gdv ?? 0)`. It is not a Market Value of the property
+  being inspected under any method; it is the revenue the scheme is expected to produce once built
+  and sold. This is the Red Book's `hasComps ? supportedPsf * nia : mv` one surface over and worse
+  in one respect — that one printed a derived figure in a card a reader could discount, while this
+  types into the valuer's input and then reports that they filled it. `unsaved`'s own reasoning
+  names the hazard: "silently putting a valuer's abandoned inputs back into an appraisal means a
+  figure nobody chose to enter can end up under a signature."
+  THE JUDGEMENT WITH BOUNDARIES: a prefill is legitimate only when it is a figure the EVIDENCE
+  produces, and the box must then say which figure it is, because a number the valuer did not type
+  is one they have to be able to recognise before accepting it. The supported rate across the net
+  internal area is that figure; everything else is nothing, so with no comparables the box opens
+  EMPTY and the readiness item stays unticked until somebody states an opinion. Measured after, same
+  deal: the box is empty and readiness falls from 50% to 25%, which is what the record holds.
+  The STRUCTURAL half is the part worth copying: `openingValue` is not given the deal, so there is
+  no second figure in scope to fall back to — the defect was a fallback to a quantity that merely
+  happened to be in hand, and a test asserts the arity, since a third parameter is the shape it
+  would need to return. THREE MUTANTS, three killed — the GDV fallback restored (named by the
+  browser half), the basis line hidden, and `openingValue` returning its figure with no basis.
+  AND THE INSTRUMENT FAILED FIRST, for the fifth time this week and most cheaply yet: the measuring
+  script opened `/field?deal=…` where the app reads `dealId`, so all three deals it "measured" were
+  `deals[0]`, and the £5,300,000 it reported three times was another deal's SAVED value rather than
+  any prefill. Caught by the figure being identical across deals with different GDVs, which is the
+  only reason it was not written up as the finding.
 - **A client-facing screen shows no contact detail that is not in the record**
   (`web/src/lib/client-contact.test.ts`). The buyer portal's contact card was typed into the
   page: "Sarah Reeve · Sales progressor — your point of contact through to completion",
@@ -900,6 +958,76 @@ the point, so read the failure rather than adding an exemption.
   pack's `heading` prop passes this sweep and fails `e2e/headings.spec.ts` on
   `/portfolio/pack` with "Expected 1, Received 0" — the browser walk is the other half, and
   it is the half that counts what is rendered.
+- **A client-facing screen keeps its outline in the state a client meets when something is
+  wrong** (a case in `e2e/headings.spec.ts`). Measured in the browser on 30 December: the buyer
+  portal, opened by a member of the firm, rendered `heads: []` — not one heading of any level on
+  the whole page — where the same screen opened by the buyer it belongs to renders
+  h1 → h2 → h2 → h2. Both portals head their refusal with a styled `<div>` and keep their `h1`
+  in the populated branch, and neither is in `FRAME_HEADING`, so nothing supplied one either.
+  These are the screens read by people who do not work at the firm, with nobody to ask how the
+  page is laid out, and that is the page they reach on the day their purchase or their statement
+  will not load. `screen-heading` passes it and says why in its own comment: a static presence
+  check cannot see a render branch, and both FILES do contain an `<h1` — this is
+  `FundingPack.tsx`'s recorded defect in MIRROR IMAGE, where the `<h1` lived in the empty state
+  and the populated pack rendered none. The browser walk beside it never opened either portal,
+  because it signs in as the FIRM, so every assertion it made was about the populated branch.
+  Two states reached two ways, because they are two defects: FORBIDDEN needs no stub, since a
+  member of the firm is not a buyer and opening the portal IS that state, while the failure
+  branch is refused the way `load-failure.spec.ts` refuses every other screen's. Both mutants
+  recorded and both killed — each portal's `h1` put back to a `<div>`.
+  Two more things the same measurement found, in the same two files. The investor portal's
+  branch was `error || !inv` printing "your investor account isn't linked to a position yet",
+  which is the conflation `lib/load-failure.ts` was written to end, with that module's own
+  comment naming this shape: it merges a query that FAILED with a holding that is genuinely
+  absent and then asserts the second, so an LP reading it during an outage was told in the
+  firm's own voice that they hold nothing, when they may hold millions — and the remedies
+  differ, one being waited out and the other a telephone call. Both portals read the failure
+  through `loadFailure` now, EXCEPT its FORBIDDEN wording, which tells the reader to ask an
+  admin of the workspace and is written for a colleague rather than for somebody's buyer; that
+  sentence stays the portal's own. And "contact your sales progressor" survived in three places
+  after `client-contact` removed the invented "Sarah Reeve · Sales progressor" card — a role
+  nothing in the schema stores and nothing in the product now names, on the one screen whose
+  whole job is to say what to do next. `client-contact` cannot see it and should not be widened
+  to: its rule keys on a `tel:`/`mailto:` followed by a literal, because a contact DETAIL has
+  the shape of a protocol, and the test already records that an invented NAME is beyond a static
+  matcher. A bare ROLE is the same kind of thing. The new case asserts the string is gone from
+  the rendered page instead.
+- **A panel whose query has already failed does not go on loading** (the refused-queries case in
+  `e2e/headings.spec.ts`, and the corrected `busy` check in `e2e/load-failure.spec.ts`).
+  THIS CORRECTS THE ENTRY THAT STOOD HERE. It claimed three screens render an empty body when
+  their queries fail, with a render throw as the suspected cause. That was wrong and it was an
+  artefact of the measurement: `Skeleton` renders `class="skeleton"`, a hand-written shimmer in
+  `index.css` and NOT a Tailwind animation, so a poll looking for `animate-pulse`/`animate-spin`
+  reported "not busy" on a page showing nothing but skeletons, and a heading count taken on that
+  signal read a LOADING branch as a screen with no outline. Driven again with the right selector,
+  all three render exactly one `h1`, a named failure and a Try again. No throw was ever involved
+  — the console carried nothing but the 500s.
+  What the correction UNCOVERED is better than what it retracted, and it was in this repo's own
+  guard: `load-failure.spec.ts`'s helper waits for `failed && busy === 0` with that same blind
+  selector, so the `busy` half never matched a loading screen and never constrained anything —
+  the walk passed on `failed` alone and the rest was decoration. Fixed to count `.skeleton`
+  FIRST, it immediately named four screens where a panel goes on shimmering indefinitely after
+  its own query has failed: `/` (ten, in the portfolio figures the app opens on), `/settings`
+  (ten, the Organisation and Valuation policy panels), `/deal/:id/dataroom` (six, one per folder
+  row) and `/deal/:id/engagement` — which was the worst, SIXTEEN skeletons and ZERO failures
+  fourteen seconds in, on the screen a report takes its valuer from, where `isLoading || !terms`
+  is true of an error too and `engagement.get` destructured no `error` at all. That is
+  `load-failure.ts`'s conflation for the FOURTH time, after the funding pack, Benchmarking and
+  the workbench. Each is fixed where the convention already sat: Settings' own
+  `portalAccess.list` three hundred lines below already reads its `error` and prints
+  `loadFailure(...).title`, and the Hub already destructured `dealsError` and consulted it
+  further down the page while this row went on loading beside the failure it was showing. The
+  data room's folder counts print an EM DASH rather than a failure of their own, because the
+  count is simply unknown and the page already says why — `comp-proximity`'s rule that unknown
+  is not a number.
+  TWO MUTANTS, and the second is the one worth keeping. Disabling the engagement branch is
+  named by the new case ("never stopped loading … shimmering for ever"). Putting the OLD
+  selector back into `load-failure.spec.ts` with that same defect planted makes the walk PASS —
+  which is the proof that the `busy` half was vacuous and that the selector is what makes it
+  real. The new case also caught a mistake of its own author on its first run: the engagement
+  failure branch passed `level={1}` while `/deal/:dealId/engagement` IS in `FRAME_HEADING`, so
+  the page rendered TWO `h1`s — the half of `screen-heading`'s rule about a listed screen not
+  rendering its own, enforced by the browser rather than by the sweep.
 - `symbol-buttons` (web suite) — a control whose only label is a symbol has no name.
   `accessible-names` covers what a person TYPES into (`input`, `select`, `textarea`) and says
   nothing about buttons, which had the same defect in disguise: "×" is a text node, so every
@@ -1065,6 +1193,27 @@ the point, so read the failure rather than adding an exemption.
   same matcher on the same screen: a deal of the spec's own making genuinely has no
   comparables, so the claim must be found there, and must be gone the moment the query is
   refused — with Try again, which recovers it once the server answers.
+  A case for the PUBLIC signing page was added on 30 December, because the walk above cannot
+  reach it: that one signs in, and `/terms/:token` is opened by a client from a link with no
+  login at all. Its refusal branch was `if (error || !t)` printing ONE sentence for every
+  failure — "the terms may have been withdrawn or reissued, please ask the sender for a current
+  link" — which is this module's own recorded defect almost word for word, since `DealOverview`
+  read `if (dealError || !deal)` and named two causes it had not established. Measured by driving
+  the three states a client can actually be in: an unknown token, a server that never answered,
+  and a 500 all printed that identical sentence, and not one offered a way to try again. The two
+  that are not the record's fault are what matter on THIS screen — a client opening the link on a
+  train with no signal holds a perfectly valid engagement and was told, in the firm's own voice,
+  that it had been withdrawn, then sent to chase the valuer about a document sitting intact on the
+  server. The toast carrying the real cause is transient and contradicts the panel beside it,
+  which is the same thing this spec records about an empty state. The screen keeps its own wording
+  for the two cases it can state plainly — EXPIRED, whose security reasoning is load-bearing (only
+  a holder of a real unguessable token sees the expiry message, so a stranger learns nothing), and
+  NOT_FOUND, where "withdrawn or reissued" is a fair account to give a client — and defers to
+  `loadFailure` for the cases it was guessing at, which are exactly the ones a second attempt
+  might fix. `loadFailure`'s own NOT_FOUND wording is NOT used: it says "in your workspace",
+  written for a colleague and meaningless to somebody signing terms. Both directions on the same
+  screen, and one mutant recorded and killed — collapsing the branch back to one sentence fails
+  the case naming it.
 - `e2e/reachable.spec.ts` — the doors, CLICKED. `route-reachable` proves a link literal
   exists in the source, which is a weaker claim than it reads as: the commit that added the
   funding-pack tile passed it, and the tile was the crash above. A link in the source is not
@@ -1353,6 +1502,173 @@ the point, so read the failure rather than adding an exemption.
   context that made it meaningless. A first version asserted `varies` means 25 distinct values and
   failed on priced-land RoC at 24 — two cells coincide to the penny, which is a coincidence of one
   fixture and not the property being claimed; it asserts both AXES move.
+- **A deal card states its own appraisal's figures** (a rule in `seed-depth.test.ts` +
+  `apps/api/src/deal-headline.ts`). `Deal.gdv`, `forecastProfit`, `roc`, `equityRequired` and
+  `viability` are COLUMNS, not derivations: the pipeline board, the Hub, the deal card and
+  `/api/v1/deals` all read them rather than running the engine, which is why `syncDealHeadline`
+  exists and why `appraisal.save` and `appraisal.restore` both call it — its own comment records
+  the defect being found once already, when `restore` did not and the board showed £4,500,000
+  against a current appraisal of £3,150,000. THE SEEDS WERE THE THIRD SITE. Measured on 30
+  December: five of the eleven demo deals carried a headline their own appraisal does not produce,
+  because `demo-seed.ts` types those figures by hand and `demo-seed-depth.ts` then derives whole
+  units to approximate the typed GDV, which rounds — 5.8% out on Kingsway Retail Units, where a
+  commercial scheme has few enough units that one rounding step is a large fraction of the total.
+  Return on cost read 18.0% against the engine's 22.0% there, 20.0% against 25.0% on Elm Grove,
+  21.0% against 25.0% on Clovelly Road. The sharp one is the CHIP: Kingsway's viability read
+  CAUTION where the engine's figures make it PROCEED — a different commercial recommendation on
+  the first filter anybody applies to a pipeline, on the one workspace a prospect can try. And
+  `/api/v1/deals` served that same stale GDV to a customer's own system under the identical field
+  name `/api/v1/deals/:id` computes from the engine, so an integrator summing the list got a
+  portfolio total disagreeing with every deal in it. ONE sync site, in `demo-seed.ts` after
+  `seedDepth`, because that loop covers every deal either file writes an appraisal for — the first
+  version also synced inside `seedDepth` and the mutant proved it redundant. The function moved to
+  a module of its own so a seed can reach it without importing a tRPC router, and goes through
+  `currentAppraisal`, which `one-current-read-sweep` caught the first version spelling out by hand.
+  The guard runs the engine over the stored row the way the cost-plan rule beside it does, rather
+  than restating what the seed intended; measured after: ten deals with a current appraisal, none
+  disagreeing. Two mutants, both killed once the sync was collapsed to one site.
+- **A bar drawn for a number is drawn AT that number** (`e2e/bar-fidelity.spec.ts`). This product
+  states a lot of figures as a fill inside a track — a share of a reconciled opinion, a weight on a
+  valuation approach, a cost package against its budget, a storage quota — and every track CLIPS,
+  which is what makes the failure silent: a fill computed at 300% is not a bar running off the page,
+  it is a bar that looks exactly like 100%. Two had been found by hand in two different files (the
+  workbench's 300% share, and the Red Book weights below), which is this repo's threshold for
+  writing the rule down instead of fixing a third. Nothing else could see either: the track clips, so
+  `target-size` finds no overflow and `contrast` finds a correctly coloured rectangle, and the
+  arithmetic is each route's own. The sweep walks every route signed in and, for each element whose
+  inline style names a width in per cent, compares what it DECLARES with what it is drawn at as a
+  fraction of its track — comparing the two is the point, since a declared 300% that draws at 300%
+  inside a 121px track is the defect and either number alone misses it. Measured over the tree: 102
+  bars, none misdrawn.
+  THE INSTRUMENT HAD TO BE FIXED TWICE BEFORE IT COULD BE BELIEVED, which is cycle 7's lesson met
+  again in the same week. A 400ms settle after the skeletons clear reported `/benchmarking` as
+  having NO bars; it has three. A walk that sees nothing passes silently, so the wait is 1500ms and
+  the floors are PER ROUTE — a global total does not protect the settle, because 49 of the 102 bars
+  are in the field app, which loads fast enough to clear any total worth asserting (measured: that
+  mutant survived until the per-route floors existed).
+  AND BREADTH ALONE DID NOT CATCH THE DEFECT IT WAS WRITTEN FOR. Planting the original
+  `weights[a.wKey] / wSum` back into `Workbench.tsx` passed the whole walk, because the golden deal
+  carries a value against every approach and the shares come out honest whichever denominator is
+  used. The defect needs PARTIAL evidence — one approach valued and the others not — and that is a
+  state nothing persists, since `approachValues` is component state and no seed can put a deal in
+  it. So the spec types it in, which is how a valuer reaches it too; the mutant then dies naming
+  "declares 300% of a 121px track, which clips it to look like 100%". A sweep whose breadth cannot
+  reach the state its own defect lives in is the empty-file-list failure wearing a route list.
+  FOUR MUTANTS, three killed, ONE RECORDED AS SURVIVING and the comment corrected with it: taking
+  the fill's `parentElement` as the track instead of the nearest clipping ancestor passes every case
+  here, because in this tree every fill's own parent is what clips — so that refinement is
+  defensive, not proven, and the test says so. The correction matters more than the mutant: the
+  first version of that comment blamed Benchmarking's blindness on the probe's 60px height filter,
+  and driven as a mutant the filter passes — the settle alone explains it. Attributing a
+  measurement's blindness to the wrong cause is exactly what cycle 7 had to retract, so it is fixed
+  in the prose rather than left reading plausibly. NOT PROVEN either, and said in the test: that the
+  declared percentage is the RIGHT percentage. This compares a drawing with its own number; whether
+  that number is the share it claims to be is `lib/reconciliation.test.ts`'s question.
+- **A signed certificate reports the approaches it APPLIED, and no others**
+  (`web/src/lib/reconciliation.ts`'s `appliedWeights` + a case in `e2e/valuation-confidence.spec.ts`).
+  The share rule above, one layer over and answered the other way round — on the printed Red Book
+  rather than on the screen. Measured in the browser on 30 December, `/deal/:id/redbook` on
+  Southbourne Grove, a seeded scheme with no comparables and no income input: the methodology
+  page printed **Comparable £3,150,000 · "No comparables logged" · Weight 70%**, and the Market
+  Value stated on the same certificate was **£3,150,000**. The comparable figure WAS the
+  conclusion, to the penny, because the route read `hasComps ? supportedPsf * nia : mv` — so the
+  certificate reported that the comparable method, which the prose directly above those cards
+  calls "the most reliable evidence of value for property of this class" and which carried 70% of
+  the weight, produced a figure agreeing exactly with the opinion, on an instruction holding no
+  comparable evidence at all. The agreement was MANUFACTURED by the fallback. The investment card
+  was the same circle with a deduction on it: with no rent roll the basis implies a rent from
+  Market Value at the yield it then capitalises at, so £3,150,000 ÷ 1.0681 purchaser's costs =
+  £2,949,000, printed under a note ("Net rent × YP (4.2%)") that reads like an independent
+  capitalisation. Both demo deals showed it, Old Brewery Quarter included — its eight tenancies
+  are in the sales module, not the appraisal's income input, so its "cross-check" was also the
+  Market Value divided by purchaser's costs.
+  THE CERTIFICATE ALREADY CONTRADICTED ITSELF, which is what makes this a defect rather than a
+  judgement call: page 2 prints, from `valuationConfidence`, "a confidence grade under the RICS
+  framework requires market evidence, and the opinion above rests on the development appraisal
+  alone", and page 4 then asserts primary reliance on the comparable method. One document, both
+  statements, two pages apart, under a signature. The convention was three lines above
+  `compApproach` in the same file — nulls where there is nothing to grade, "and every panel below
+  prints its `note` instead of a figure it cannot support". The reconciliation page was the panel
+  that did not; the "Indicated value range" row has always said "Not assessed — no comparable
+  evidence", and the "Estimated market rent" row beside it printed the rent run backwards out of
+  the capital value, which now says the same thing.
+  THE JUDGEMENT WITH BOUNDARIES is `approachShare`'s restated for weights that are PRINTED rather
+  than entered: an approach with no evidence of its OWN was not applied, which is not a weighting
+  of nil, so it carries no figure, no bar and no weight — and the approaches that WERE applied are
+  renormalised to total exactly 100, because the alternative leaves three weights summing to 30
+  under a heading that invites the reader to add them up. Rounding goes to the LARGEST REMAINDER,
+  which is where this departs from `tradeBudgets` on purpose and the test says why: there the
+  residual is pennies against a build cost and the last package absorbing it is invisible, while
+  these are percentages a reader compares with each other, and handing the last approach two whole
+  points it did not earn is a visible distortion of the weighting on a signed valuation (measured:
+  the last-takes-residual rule gives 66/34 where the remainder rule gives 67/33). A deal with
+  evidence does not move — the identity case asserts 70/20/10 stays 70/20/10.
+  FIVE MUTANTS, five killed, and the fifth took a correction first: `invApplied` forced true died
+  on a RENDER THROW rather than on the claim, because the note read `inv!.netRent` behind a boolean
+  the type system does not narrow through. The predicate carries the value now
+  (`invEvidence ?? null`), so the same mutation fails on the assertion it is meant to fail on, and
+  a future edit cannot take the page down. WHAT THIS BROKE and why the breakage was the guard's
+  premise rather than its claim: `rics-regulation.spec.ts` asserted `toHaveLength(3)` on "three
+  weighted approaches", which is now three CARDS of which only the applied ones carry a weight. Its
+  real claim — that a page calling its conclusion a reconciliation must have weights that produce it
+  — still holds; the count is kept as anti-vacuity teeth in the form applied + not-applied = 3, so a
+  card silently vanishing cannot read as an honest absence. Two more things, and the first is MY OWN ERROR
+  corrected a cycle later: I wrote here that `screens.spec.ts` pins no such count. IT DOES — "the
+  approaches panel weights the investment method by how income-led the scheme is" read every
+  "Weight N%" in order and indexed position 2, and asserted `[70, 20, 10]` for a pure sales scheme.
+  I had grepped that file with a `head -10`, reported the absence of what the truncation hid, and
+  shipped it; CI failed on it twenty minutes later, which is the only reason it was caught. The
+  instrument lesson this work keeps relearning, in its cheapest possible form — a truncated grep is
+  a measurement too. That case reads the weights BY NAME now and asserts they total 100, plus
+  Comparable 78 / DRC 22 / Investment not applied for a scheme with no let element, which is 70/90
+  and 20/90 renormalised. Fixing it also found a real regression in the fix itself: the methodology
+  prose made the "a substantial part of the scheme is held and let" sentence conditional on the
+  COMPARABLE method being applied, so Kingsway — 76% investment weight, a genuine rent roll of
+  £190,796 over 12,600 ft² — stopped saying the one thing most worth saying about it. The two
+  statements are independent and are written that way now. And `filter({ hasText: /^Comparable\b/ })`
+  looks right and silently loses exactly the cards that matter, because Playwright filters on
+  textContent where "Comparable" runs straight into "Not applied" with no separator and `\b` needs a
+  boundary two joined words do not give. The cards are read by testid and parsed from their own text
+  now. NOT REACHED, and said rather than
+  implied: whether the figure an APPLIED approach prints is the right one. That it was not derived
+  from the conclusion is checkable, because the circle is in the code; that the comparables behind
+  it are the right comparables is `comp-proximity`'s question and a valuer's.
+- **A share is only a share if the shares add up** (`web/src/lib/reconciliation.test.ts`).
+  The workbench reconciles up to three approaches — sales comparison, cost, income — each with
+  a value and a weight, into the Market Value opinion that goes on to the Red Book. It had
+  reasoned carefully about the DENOMINATOR and its comment is still there and still right: an
+  approach with no value carries no weight, because leaving it in at zero would drag the
+  reconciliation toward nothing, a valuation pulled down by a method never applied. So `wSum`
+  is the sum of the CONTRIBUTING weights and the weighted mean divides by it. Then every
+  approach's displayed share was divided by that same sum, INCLUDING the approaches
+  deliberately left out of it. Measured in the browser on 30 December over all eleven demo
+  deals: the Reconciliation panel printed "Sales comparison 150%" on one and "300%" on another
+  — sales carries weight 60, and with only the cost approach valued the denominator is 20 — over
+  a bar drawn at `width: 300%` inside a track that is `overflow-hidden`, so it was pegged at
+  full and clipped silently, 584px of it on a 1440px page. Nothing saw it: the document never
+  scrolls, so `target-size` is satisfied, and the arithmetic is the route's own. FOUND by
+  walking the ancestors of content extending past the viewport, the way the board's x=1952 was
+  checked — that one was a working `overflow-x-auto` kanban, and this one is a fill 146px wider
+  than its track. The reconciled FIGURE was never wrong, and that is what makes it worth a rule
+  rather than a patch: what was wrong is the one display a valuer reads to check the weighting
+  of an opinion they are about to sign, and a bar pegged at full for a method that contributed
+  nothing says the opposite of the truth. THE JUDGEMENT WITH BOUNDARIES: an approach that was
+  never applied has NO share, which is not the same fact as a share of nil. A valuer who enters
+  a value and weights it zero has applied the method and set it aside — a professional decision
+  that prints 0% — where an approach with no value at all was never applied, and printing any
+  number for it, 0% as much as 300%, claims a weighting nobody chose; the panel says "Not
+  applied". The invariant the defect broke is the one the test asserts across every combination
+  of applied approaches: THE SHARES SHOWN SUM TO 100%. No clamp on the bar's width would have
+  restored that, which is why the fix is a module and not a `Math.min`. Measured after: zero
+  overflowing bars where there were four, and the two deals read "Not applied / 50% / 50%" and
+  "Not applied / 100% / Not applied". Two mutants recorded, both killed — the original
+  arithmetic fails naming the sum ("shares 300 + 100 + 100: expected 500 to be 100"), and an
+  unclamped fill fails the track case. NOT changed, and said rather than implied: `FieldApp.tsx`
+  divides by all three weights rather than the contributing ones, so the two surfaces disagree
+  about what a share means while writing the same `approachWeights` to the same record — but the
+  field app has NO per-approach values (`approachValues` appears nowhere in it), so it cannot
+  know which approaches contribute, its denominator is the only one available to it, and its
+  shares do sum to 100%. Giving it per-approach values is a product change, not this fix.
 - **The risk panel shows the distribution, not three numbers.** `monteCarlo` ran 400 iterations
   and threw the samples away, and the screen drew P10–P90 as a flat rectangle — which draws every
   distribution identically whatever its tail, and the tail is the question a lender is asking.

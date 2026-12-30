@@ -212,7 +212,15 @@ export function registerPublicApi(app: FastifyInstance, db: PrismaClient = defau
 
     const orgId = principal.orgId;
     const [deals, appraisals, packages, policy, bankAccounts] = await Promise.all([
-      db.deal.findMany({ where: { orgId }, select: { id: true, name: true, assetType: true, postcode: true, stage: true } }),
+      // `aggregateExposure` sorts the positions it returns by facility, so this
+      // order is mostly unobservable — mostly, because `Array.sort` is stable
+      // and two schemes with the same facility to the penny would fall back to
+      // whatever the database happened to return
+      db.deal.findMany({
+        where: { orgId },
+        select: { id: true, name: true, assetType: true, postcode: true, stage: true },
+        orderBy: { id: 'asc' },
+      }),
       currentAppraisals(db.appraisal, orgId),
       db.costPackage.findMany({
         where: { orgId },
@@ -334,6 +342,11 @@ export function registerPublicApi(app: FastifyInstance, db: PrismaClient = defau
     const endpoints = await db.webhookEndpoint.findMany({
       where: { orgId: principal.orgId },
       select: { id: true, url: true, events: true, active: true, createdAt: true, lastAttemptAt: true, failureCount: true },
+      // this list is handed to the caller as it stands, so it is ordered: under
+      // Postgres an UPDATE moves the row, and `recordAttempt` updates one on
+      // every delivery, so an unordered read reshuffles the customer's list
+      // each time one of their endpoints is posted to
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     // the secret is never returned: it is shown once when the endpoint is created
     return { data: endpoints.map((e) => ({ ...e, events: e.events.split(',').filter(Boolean) })) };

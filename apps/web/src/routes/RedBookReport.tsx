@@ -16,6 +16,7 @@ import {
 } from '@apex/appraisal-engine';
 import { assetClass } from '@apex/types/asset-classes';
 import { useUnits } from '../lib/region';
+import { appliedWeights } from '../lib/reconciliation';
 import { loadFailure } from '../lib/load-failure';
 import { brand, neutral, status as statusTokens } from '@apex/ui-tokens';
 import { getToken, trpc } from '../lib/trpc';
@@ -383,7 +384,14 @@ export default function RedBookReport() {
   /* ----- derived valuation figures (engine outputs, rounded for reporting) ----- */
   const nia = R.nia;
   const mv = reportedMarketValue(R.gdv); // Market Value — appraisal GDV, to the nearest £1,000
-  const compApproach = hasComps && nia > 0 ? toNearestThousand(summary.supportedPsf * nia) : mv;
+  /**
+   * NULL, not `mv`. This read `: mv`, so a scheme with no comparable evidence
+   * printed the Market Value in the comparable card — the conclusion restated
+   * as the approach that, two pages later, the methodology calls the most
+   * reliable evidence of value and affords 70% of the weight. See
+   * `lib/reconciliation.ts` for the measurement and the rule.
+   */
+  const compApproach = hasComps && nia > 0 ? toNearestThousand(summary.supportedPsf * nia) : null;
   const drcApproach = toNearestThousand(R.landGross + R.build + R.fees + R.cont); // land + build components from the engine
   /**
    * Investment cross-check, run THROUGH THE ENGINE.
@@ -434,7 +442,18 @@ export default function RedBookReport() {
    * reports the equated yield — the rate at which the two methods agree.
    */
   const invDcf = input.dcf ? discountedCashflow(investmentBasis, input.dcf) : null;
-  const invApproach = toNearestThousand(invDcf ? invDcf.netPresentValue : invCap.netCapitalValue);
+  /**
+   * The investment method is APPLIED only where the rent is the property's own.
+   * Where it is not, the basis above implies the rent from Market Value at the
+   * same yield it then capitalises at, so the figure is the conclusion divided
+   * by purchaser's costs and corroborates nothing. It is still computed, since
+   * the rent and the equated yield are reported elsewhere on their own terms.
+   */
+  const invEvidence = inv && inv.totalArea > 0 && nia > 0 ? inv : null;
+  const invApplied = invEvidence !== null;
+  const invApproach = invApplied
+    ? toNearestThousand(invDcf ? invDcf.netPresentValue : invCap.netCapitalValue)
+    : null;
   const reinstatement = Math.round((R.build + R.fees) / 5000) * 5000;
   /**
    * The range and the grade are claims about the evidence, so they come from
@@ -478,21 +497,36 @@ export default function RedBookReport() {
   const investmentWeight = Math.round(10 + incomeShare * 45);
   const drcWeight = 20 - Math.round(incomeShare * 10);
   const comparableWeight = 100 - investmentWeight - drcWeight;
-  const approaches = [
-    { name: 'Comparable', value: compApproach, note: hasComps ? `${comps.length} adjusted comparable${comps.length === 1 ? '' : 's'}` : 'No comparables logged', weight: comparableWeight, dot: brand[700] },
+  const derived = [
+    {
+      name: 'Comparable',
+      value: compApproach,
+      note: hasComps
+        ? `${comps.length} adjusted comparable${comps.length === 1 ? '' : 's'}`
+        : 'No comparable evidence on this instruction',
+      weight: comparableWeight,
+      dot: brand[700],
+    },
     { name: 'DRC', value: drcApproach, note: 'Land + depreciated build', weight: drcWeight, dot: brand[400] },
     {
       name: 'Investment',
       value: invApproach,
-      note: invDcf
+      note: invDcf && invApplied
         ? `DCF at ${input.dcf!.rentalGrowthPct}% growth · equated ${formatPct(invDcf.equatedYield, 2)}`
-        : inv
-          ? `Rent roll ${formatMoneyFull(inv.netRent)} pa net @ ${invYieldPct}%`
-          : 'Net rent × YP (4.2%)',
+        : invEvidence
+          ? `Rent roll ${formatMoneyFull(invEvidence.netRent)} pa net @ ${invYieldPct}%`
+          : 'No rental evidence on this instruction',
       weight: investmentWeight,
       dot: neutral.ink3,
     },
   ];
+  /**
+   * An approach with no evidence of its own was not applied, and carries no
+   * weight rather than a weighting of nil; the rest are renormalised so the
+   * printed weights still total 100. `lib/reconciliation.ts` holds the rule.
+   */
+  const shown = appliedWeights(derived.map((a) => ({ weight: a.weight, applied: a.value !== null })));
+  const approaches = derived.map((a, i) => ({ ...a, shown: shown[i] }));
 
   return (
     <div className="light min-h-screen bg-frame overflow-x-auto">
@@ -607,7 +641,16 @@ export default function RedBookReport() {
             </div>
             <div className="flex items-center border-b border-border-faint">
               <div className="flex-1 text-[13.5px]" style={{ padding: '15px 18px', color: '#3C443D' }}>Estimated market rent</div>
-              <div className="flex-1 fig text-[14px] font-medium" style={{ padding: '15px 18px' }}>{formatRent(rentPcm)}</div>
+              {/*
+                * With no rent roll the basis implies this rent FROM Market Value at
+                * the assumed yield, so reporting it is the capital value run
+                * backwards and presented as an opinion of rent. The row beside it
+                * has always said "Not assessed — no comparable evidence" where it
+                * could not support a range; this one now does the same.
+                */}
+              <div className="flex-1 fig text-[14px] font-medium" style={{ padding: '15px 18px' }}>
+                {invApplied ? formatRent(rentPcm) : 'Not assessed — no rental evidence'}
+              </div>
             </div>
             <div className="flex items-center">
               <div className="flex-1 text-[13.5px]" style={{ padding: '15px 18px', color: '#3C443D' }}>Indicated value range</div>
@@ -751,15 +794,31 @@ export default function RedBookReport() {
           <PageHead title="Valuation methodology" right="Section 3" />
 
           <div className="text-[13px] leading-[1.62]" style={{ marginTop: 18, color: '#2C342E' }}>
-            Primary reliance has been placed on the <b className="font-semibold">comparable method</b>, being the most reliable evidence
-            of value for property of this class.{' '}
-            {investmentWeight >= 30 ? (
+            {compApproach === null ? (
               <>
-                A substantial part of the scheme is held and let, so the <b className="font-semibold">investment method</b> is
-                afforded material weight alongside it; depreciated replacement cost is a cross-check only.
+                No comparable evidence has been logged on this instruction, so the{' '}
+                <b className="font-semibold">comparable method</b> has not been applied. The opinion above rests on the
+                development appraisal, and the approaches reported below are cross-checks on it.{' '}
               </>
             ) : (
+              <>
+                Primary reliance has been placed on the <b className="font-semibold">comparable method</b>, being the most reliable
+                evidence of value for property of this class.{' '}
+              </>
+            )}
+            {invApplied && (shown[2].weight ?? 0) >= 30 ? (
+              <>
+                A substantial part of the scheme is held and let, so the <b className="font-semibold">investment method</b> is
+                afforded material weight{compApproach !== null ? ' alongside it' : ''}; depreciated replacement cost is a
+                cross-check only.
+              </>
+            ) : invApplied ? (
               <>The depreciated replacement cost and investment methods have been prepared as cross-checks and are afforded limited weight.</>
+            ) : (
+              <>
+                There is no rental evidence on this instruction, so the investment method has not been applied; depreciated
+                replacement cost is the cross-check.
+              </>
             )}
             {invDcf && (
               <>
@@ -775,17 +834,25 @@ export default function RedBookReport() {
 
           <div className="mt-5 grid grid-cols-3 gap-3">
             {approaches.map((a) => (
-              <div key={a.name} className="border border-border-strong rounded-[13px] p-4">
+              <div key={a.name} data-testid="approach-card" className="border border-border-strong rounded-[13px] p-4">
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-[2px] inline-block" style={{ background: a.dot }} />
                   <span className="text-[12.5px] font-semibold">{a.name}</span>
                 </div>
-                <div className="fig mt-2.5 text-[20px] font-semibold" style={{ letterSpacing: '-0.8px' }}>{formatMoneyFull(a.value)}</div>
+                {a.value === null ? (
+                  <div className="mt-2.5 text-[15px] font-semibold" style={{ color: 'rgb(var(--ink-3))' }}>Not applied</div>
+                ) : (
+                  <div className="fig mt-2.5 text-[20px] font-semibold" style={{ letterSpacing: '-0.8px' }}>{formatMoneyFull(a.value)}</div>
+                )}
                 <div className="mt-2 text-[11px]" style={{ color: 'rgb(var(--ink-3))' }}>{a.note}</div>
-                <div className="mt-2.5 h-[5px] rounded-[3px] overflow-hidden" style={{ background: neutral.sunken2 }}>
-                  <div className="h-full" style={{ width: `${a.weight}%`, background: a.dot }} />
-                </div>
-                <div className="fig mt-1.5 text-[10.5px] font-medium text-ink-2">Weight {a.weight}%</div>
+                {a.shown.weight !== null && (
+                  <>
+                    <div className="mt-2.5 h-[5px] rounded-[3px] overflow-hidden" style={{ background: neutral.sunken2 }}>
+                      <div className="h-full" style={{ width: `${a.shown.fill * 100}%`, background: a.dot }} />
+                    </div>
+                    <div className="fig mt-1.5 text-[10.5px] font-medium text-ink-2">Weight {a.shown.weight}%</div>
+                  </>
+                )}
               </div>
             ))}
           </div>

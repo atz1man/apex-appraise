@@ -249,6 +249,7 @@ async function appraisalFor(prisma: PrismaClient, ctx: DepthContext, d: DealSpec
       startMonth: start,
     },
   });
+
 }
 
 // ---------------------------------------------------------------------------

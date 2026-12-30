@@ -52,6 +52,16 @@ const strip = (src: string) =>
 /**
  * Every `findMany` and whether its own call carries an `orderBy`.
  *
+ * THE RECEIVER IS NOT MATCHED, and the first version's was. It read
+ * `prisma.<model>.findMany(` — and `public-api.ts` takes its client as a
+ * parameter (`registerPublicApi(app, db = defaultPrisma)`, injected so the tests
+ * can hand it a throwaway database), so every one of its reads is `db.…` and
+ * this sweep walked the file and saw nothing. Measured: SEVEN calls invisible to
+ * it, four of them unordered, in the one file a customer's own system reads. A
+ * sweep that walks every file and matches none of them in one of them reports
+ * success for a question it never asked — the empty-file-list failure keyed on a
+ * variable name instead.
+ *
  * The call's extent is found by matching parentheses rather than by a character
  * window: these calls run from one line to a dozen, and `upload-failure`'s own
  * first version is the standing reminder that a fixed window is a guess about
@@ -60,7 +70,7 @@ const strip = (src: string) =>
 export function findManyCalls(file: string, src: string): Array<{ site: string; model: string; ordered: boolean }> {
   const t = strip(src);
   const out: Array<{ site: string; model: string; ordered: boolean }> = [];
-  for (const m of t.matchAll(/prisma\.(\w+)\.findMany\(/g)) {
+  for (const m of t.matchAll(/\b\w+\.(\w+)\.findMany\(/g)) {
     let depth = 1;
     let k = m.index! + m[0].length;
     for (; k < t.length && depth > 0; k++) {
@@ -98,6 +108,8 @@ const ORDER_UNOBSERVABLE: Record<string, string> = {
   'routers/auth.ts:user': 'the demo accounts, checked for existence at boot. A set, not a list.',
   'routers/benchmarks.ts:benchmarkPoint': 'the pool behind a MEDIAN. The statistic is order-free by construction, and the sweep would otherwise demand an order for a number.',
   'routers/deals.ts:costPackage': 'keyed by dealId into the rollup, then handed to the engine per deal.',
+  'public-api.ts:costPackage': 'keyed by dealId into the exposure rollup, then summed by the engine into a budget-weighted progress — a weighted mean does not depend on the order its terms arrive in.',
+  'public-api.ts:bankAccount': 'the accounts funding each deal, whose transactions are pushed into one list per deal and then summed by classification; no row and no sequence reaches the caller.',
   'routers/deals.ts:bankAccount': 'keyed by dealId for the drawn balance; one row per deal reaches the table.',
   'routers/inspections.ts:sitePhoto': 'checks every photograph an inspection names exists on this deal. A set membership test.',
   'routers/ops.ts:xeroDealMap': 'the deal↔tracking-option mapping, read into a Map by the sync.',
@@ -124,6 +136,16 @@ describe('every list of rows is ordered, or its order cannot be seen', () => {
     expect(calls.some((c) => c.site === 'routers/ops.ts:costPackage' && c.ordered), 'the cost table is unordered again').toBe(
       true,
     );
+    /**
+     * The public API is REACHED. Not a count for its own sake: this file was
+     * invisible to the whole sweep until the receiver came out of the pattern,
+     * and a file that drops back out would leave the walk reporting success
+     * over a smaller tree.
+     */
+    expect(
+      calls.filter((c) => c.site.startsWith('public-api.ts:')).length,
+      'no read in public-api.ts was found — the client there is injected, not named `prisma`',
+    ).toBeGreaterThanOrEqual(5);
   });
 
   it('orders every list whose order somebody can see', () => {
@@ -169,6 +191,22 @@ describe('every list of rows is ordered, or its order cannot be seen', () => {
       const nested =
         "await prisma.user.findMany({ where: { id: { in: rows.map((r) => r.id) } }, orderBy: { name: 'asc' } });";
       expect(findManyCalls('x.ts', nested)[0]!.ordered).toBe(true);
+    });
+
+    /**
+     * The receiver is not part of the pattern. `public-api.ts` takes its client
+     * as a parameter, so every read in it is `db.…`, and the first version of
+     * this matcher — keyed on `prisma.` — walked that file and found nothing:
+     * seven calls, four of them unordered, on the surface a customer's own
+     * system reads. Reverting the pattern fails this case.
+     */
+    it('sees a read through a client bound to any name', () => {
+      const injected = 'await db.webhookEndpoint.findMany({ where: { orgId } });';
+      expect(findManyCalls('x.ts', injected)[0]).toMatchObject({ model: 'webhookEndpoint', ordered: false });
+      const scoped = "await tx.deal.findMany({ where: { orgId }, orderBy: { id: 'asc' } });";
+      expect(findManyCalls('x.ts', scoped)[0]).toMatchObject({ model: 'deal', ordered: true });
+      const nested = 'await ctx.prisma.deal.findMany({ where: { orgId } });';
+      expect(findManyCalls('x.ts', nested)[0]).toMatchObject({ model: 'deal', ordered: false });
     });
 
     it('does not read a comment about a query as a query', () => {

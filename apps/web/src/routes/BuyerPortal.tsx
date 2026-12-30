@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { accent, brand, neutral, onFill, status as statusTokens, type StatusKey } from '@apex/ui-tokens';
 import { clearSession, getPrincipal, trpc } from '../lib/trpc';
+import { loadFailure } from '../lib/load-failure';
 import { formatMoneyFull } from '@apex/appraisal-engine';
 import { Avatar, Button, FirmMark, Icon, Skeleton, SkeletonRows, StatusChip } from '../components/ui';
 import { StripePaymentModal } from '../components/StripePaymentModal';
@@ -118,14 +119,39 @@ export default function BuyerPortal() {
             </div>
           </div>
         ) : error ? (
+          /*
+           * The refusal a buyer actually meets, and it is a SCREEN rather than a
+           * panel: nothing else renders when it does. It used to head itself with
+           * a `<div className="text-[15px] font-semibold">`, so this state carried
+           * no heading of any level — measured in the browser, `heads: []` on the
+           * whole page — while the populated branch below has its `h1`. That is
+           * why `screen-heading` passes: it is a static presence check, and
+           * `BuyerPortal.tsx` does contain an `<h1`. Its own comment records the
+           * same blindness in mirror image, where `FundingPack.tsx` carried an
+           * `<h1` in its EMPTY state and rendered none when populated. `/portal/buyer`
+           * is deliberately absent from `FRAME_HEADING`, so the frame supplies
+           * nothing here either, and a client arriving by screen reader got a page
+           * whose outline was empty.
+           *
+           * And it guessed at the cause. FORBIDDEN it knows — the account is not a
+           * buyer's, which is the one thing a client-facing screen can say plainly,
+           * so that sentence stays its own rather than `loadFailure`'s, whose
+           * wording tells the reader to ask an admin of the workspace and is written
+           * for a colleague. Everything else was "Something went wrong on our side",
+           * which claims the fault is OURS when the server may never have been
+           * reached at all, and tells somebody whose session has merely ended to
+           * write to a person instead of signing in again. `loadFailure` already
+           * separates those, and this screen was one of the places its own comment
+           * was written about.
+           */
           <div className="mt-14 max-w-md mx-auto bg-surface border border-border-strong rounded-panel shadow-rest p-6 text-center">
-            <div className="text-[15px] font-semibold">
-              {error.data?.code === 'FORBIDDEN' ? 'This portal is for buyers' : "We couldn't load your purchase"}
-            </div>
+            <h1 className="text-[15px] font-semibold">
+              {error.data?.code === 'FORBIDDEN' ? 'This portal is for buyers' : loadFailure(error, 'purchase').title}
+            </h1>
             <p className="mt-2 text-[12.5px] text-ink-2b leading-relaxed">
               {error.data?.code === 'FORBIDDEN'
-                ? "Your account isn't linked to a reserved plot. If you've recently reserved, contact your sales progressor and we'll connect it."
-                : 'Something went wrong on our side. Please try again shortly, or contact your sales progressor.'}
+                ? "Your account isn't linked to a reserved plot. If you've recently reserved, contact the developer and we'll connect it."
+                : loadFailure(error, 'purchase').detail}
             </p>
             <div className="mt-4 flex justify-center">
               <Button variant="secondary" onClick={signOut}>
@@ -360,7 +386,7 @@ export default function BuyerPortal() {
                     <>
                       <div className="mt-2.5 text-[13px] font-semibold">{currentMilestone.name}</div>
                       <p className="mt-1 text-[12.5px] leading-[1.55] text-ink-2b m-0">
-                        {MILESTONE_EXPLAINERS[currentMilestone.name] ?? 'Your sales progressor will be in touch with the details of this step.'}
+                        {MILESTONE_EXPLAINERS[currentMilestone.name] ?? 'The developer will be in touch with the details of this step.'}
                       </p>
                     </>
                   ) : (

@@ -157,19 +157,49 @@ test('the Red Book does not call its conclusion a reconciliation unless the weig
    * — the check reporting success for a question it had stopped asking. Same
    * lesson as the residual table in `report-figures.spec.ts`.
    */
+  /**
+   * The cards are read by their testid and parsed from their own text, rather
+   * than selected per name. A `filter({ hasText: /^Comparable\\b/ })` looks right
+   * and silently loses the card that matters: Playwright filters on
+   * textContent, where "Comparable" runs straight into "Not applied" with no
+   * separator, and `\\b` needs a word boundary that two words joined do not give
+   * — so the unapplied cards went missing and the count read as an absence.
+   */
+  const cards = await methodology.getByTestId('approach-card').evaluateAll((els) =>
+    els.map((el) => (el as HTMLElement).innerText),
+  );
   const approaches: Array<{ value: number; weight: number }> = [];
-  for (const name of ['Comparable', 'DRC', 'Investment']) {
-    const card = methodology.locator('div').filter({ hasText: new RegExp(`^${name}£`) }).last();
-    if (!(await card.count())) continue;
-    const t = await card.innerText();
+  let notApplied = 0;
+  for (const t of cards) {
+    if (!/^(Comparable|DRC|Investment)\b/.test(t)) continue;
+    if (/Not applied/.test(t)) {
+      notApplied += 1;
+      continue;
+    }
     const w = /Weight\s*(\d+)\s*%/.exec(t);
     const v = /£([\d,]+)/.exec(t);
     if (w && v) approaches.push({ value: Number(v[1]!.replace(/,/g, '')), weight: Number(w[1]) });
   }
 
-  // teeth now, not only under a future change: the panel is still three
-  // weighted approaches, which is the behaviour screens.spec.ts pins
-  expect(approaches, 'three weighted approaches are on the page').toHaveLength(3);
+  /**
+   * Teeth now, not only under a future change. This read `toHaveLength(3)`, on
+   * the grounds that "the panel is still three weighted approaches" — and since
+   * `appliedWeights` landed it is three CARDS, of which only the approaches that
+   * were applied carry a weight, so on this deal it is two weighted and one
+   * reading "Not applied" (the investment method, there being no rent roll). The
+   * comment credited screens.spec.ts with pinning the count, and I wrote in the
+   * commit and in CLAUDE.md that it pins no such thing. IT DOES — "the approaches
+   * panel weights the investment method by how income-led the scheme is", which
+   * read every "Weight N%" on the page in order and indexed position 2. I had
+   * grepped that file with a `head -10` and reported the absence of what the
+   * truncation hid, then shipped it; CI failed on it twenty minutes later. The
+   * original comment was right and the correction was the error.
+   * What the count is FOR is that a card silently vanishing must not read as an
+   * honest absence, so all three are still accounted for and at least one must
+   * carry a weight, or the blend below is computed over nothing.
+   */
+  expect(approaches.length + notApplied, 'a Red Book approach card has gone missing').toBe(3);
+  expect(approaches.length, 'no approach on the page carries a weight').toBeGreaterThan(0);
   expect(approaches.reduce((a, x) => a + x.weight, 0), 'the weights total 100%').toBe(100);
 
   const stated = /market value\s*\n\s*£([\d,]+)/i.exec(text);

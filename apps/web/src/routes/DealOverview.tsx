@@ -182,6 +182,7 @@ export default function DealOverview() {
         <TopBar crumb={<span><Link to="/board" className="hover:text-brand-ink">Pipeline</Link> / Deal overview</span>} />
         <main className="max-w-[720px] mx-auto px-4 sm:px-6 py-16">
           <EmptyState
+            level={1}
             title={failure.title}
             cta={
               <div className="flex flex-wrap gap-2 justify-center">

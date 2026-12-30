@@ -9,7 +9,10 @@
  * delete). Returns the new demo org's id.
  */
 import type { PrismaClient } from '@prisma/client';
-import { depositsHeldAt } from '@apex/appraisal-engine';
+import { computeAppraisal, depositsHeldAt } from '@apex/appraisal-engine';
+import { currentAppraisal } from './current-appraisal.js';
+import { syncDealHeadline } from './deal-headline.js';
+import { appraisalRowToEngineInput } from './mappers.js';
 import { hashPassword } from './auth/password.js';
 import { offsetFrom, seedDepth, siteCoordOf } from './demo-seed-depth.js';
 
@@ -706,6 +709,30 @@ export async function seedDemo(prisma: PrismaClient): Promise<string> {
     contractors: { kp, st, mh, fl },
     salesMilestones,
   });
+
+  /**
+   * Every deal's headline, from the ENGINE, last of all.
+   *
+   * The rows above carry a hand-typed GDV, forecast profit, return on cost and
+   * equity — the figures the demo was designed around — and the board, the Hub,
+   * the deal card and `/api/v1/deals` all read those columns rather than running
+   * the engine. Measured on 30 December, before this: five of the eleven deals
+   * disagreed with their own appraisal, Kingsway's chip read CAUTION where the
+   * engine's 22.0% return on cost makes it PROCEED, and Northgate — whose
+   * appraisal is written by hand in this file — was out on equity alone.
+   * ONE site, and it is here because this loop runs after `seedDepth` and so
+   * covers every deal either file writes an appraisal for. The first version
+   * also synced inside `seedDepth` itself, and the mutant proved that redundant
+   * — removing it left the guard green, because this loop had already covered
+   * those deals. A rule written in two places is one place away from being
+   * written in one.
+   */
+  for (const [, dealId] of Object.entries(deals)) {
+    // through `currentAppraisal`, not a `isCurrent: true` of its own —
+    // `one-current-read-sweep` caught the first version spelling that query out
+    const row = await currentAppraisal(prisma.appraisal, dealId, org.id);
+    if (row) await syncDealHeadline(prisma, dealId, computeAppraisal(appraisalRowToEngineInput(row)));
+  }
 
   return org.id;
 }

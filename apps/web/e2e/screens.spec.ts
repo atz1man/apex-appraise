@@ -1678,28 +1678,58 @@ test('the approaches panel weights the investment method by how income-led the s
     return { income: by('Kingsway'), sales: by('Northgate') };
   });
 
+  /**
+   * The weight printed on each approach card, by name, and null where the card
+   * says the method was not applied. This read every "Weight N%" on the page in
+   * order and indexed it, which stopped being the same thing once
+   * `appliedWeights` landed: Kingsway holds no comparable evidence, so that card
+   * now carries no weight at all and the investment weight moved from index 2 to
+   * index 1. The weights that ARE printed still total 100 — that is the claim —
+   * but which position each sits at is not.
+   */
   const weights = async () => {
-    const txt = await page.locator('.a4-page').filter({ hasText: 'Valuation methodology' }).innerText();
-    return [...txt.matchAll(/Weight (\d+)%/g)].map((m) => Number(m[1]));
+    const cards = await page
+      .locator('.a4-page')
+      .filter({ hasText: 'Valuation methodology' })
+      .getByTestId('approach-card')
+      .evaluateAll((els) => els.map((el) => (el as HTMLElement).innerText));
+    const out: Record<string, number | null> = {};
+    for (const t of cards) {
+      const name = /^(Comparable|DRC|Investment)\b/.exec(t)?.[1];
+      if (!name) continue;
+      out[name] = /Not applied/.test(t) ? null : Number(/Weight (\d+)%/.exec(t)?.[1] ?? NaN);
+    }
+    return out;
   };
+  const total = (w: Record<string, number | null>) =>
+    Object.values(w).reduce<number>((a, b) => a + (b ?? 0), 0);
 
   // an income-led scheme: most of its GDV is a held-and-let element
   await page.goto(`/deal/${ids.income}/redbook`);
   await page.waitForSelector('.a4-page');
   const led = await weights();
-  expect(led).toHaveLength(3);
-  expect(led.reduce((a, b) => a + b, 0)).toBe(100);
-  expect(led[2]).toBeGreaterThanOrEqual(30); // investment carries material weight
+  expect(Object.keys(led).sort(), 'a Red Book approach card has gone missing').toEqual(['Comparable', 'DRC', 'Investment']);
+  expect(total(led), 'the printed weights no longer total 100').toBe(100);
+  // investment carries material weight — read by NAME, since Kingsway holds no
+  // comparable evidence and the comparable card now carries no weight at all
+  expect(led.Investment, 'the investment method carries no weight on an income-led scheme').toBeGreaterThanOrEqual(30);
   await expect(page.getByText(/investment method.*afforded material weight|A substantial part of the scheme is held and let/)).toBeVisible();
   // stated growth-explicitly, with the equated yield the two methods agree at
   await expect(page.getByText(/equated yield of/)).toBeVisible();
   await expect(page.getByText(/DCF at 2\.5% growth · equated/)).toBeVisible();
 
-  // a pure sales scheme reverts to the conventional split and prose
+  /**
+   * A pure sales scheme. This asserted the conventional 70/20/10, and since
+   * `appliedWeights` landed it is 78/22 with the investment method NOT APPLIED:
+   * Northgate has no income input at all, so the investment figure was the
+   * Market Value divided by purchaser's costs, and the scheme's derived weights
+   * (comparable 70, DRC 20) renormalise over the two that were applied —
+   * 70/90 and 20/90, which is 78 and 22 for any scheme with no let element.
+   */
   await page.goto(`/deal/${ids.sales}/redbook`);
   await page.waitForSelector('.a4-page');
-  expect(await weights()).toEqual([70, 20, 10]);
-  await expect(page.getByText(/afforded limited weight/)).toBeVisible();
+  expect(await weights()).toEqual({ Comparable: 78, DRC: 22, Investment: null });
+  await expect(page.getByText(/so the investment method has not been applied/i)).toBeVisible();
   await expect(page.getByText(/equated yield of/)).toHaveCount(0);
 });
 

@@ -150,7 +150,7 @@ export default function FundingPack() {
   if (error) {
     return (
       <div className="min-h-screen grid place-items-center bg-frame p-6">
-        <EmptyState title="The funding pack could not be built" cta={<Button onClick={() => refetch()}>Try again</Button>}>
+        <EmptyState level={1} title="The funding pack could not be built" cta={<Button onClick={() => refetch()}>Try again</Button>}>
           <span data-testid="pack-error">{error.message}</span>
         </EmptyState>
       </div>

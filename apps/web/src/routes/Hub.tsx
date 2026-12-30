@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { clearSession, getPrincipal, trpc } from '../lib/trpc';
 import { fM } from '../lib/format';
 import { useUnits } from '../lib/region';
-import { Avatar, Button, Icon, Listbox, Skeleton, StatusChip, TopBar, SPARKLE } from '../components/ui';
+import { Avatar, Button, EmptyState, Icon, Listbox, Skeleton, StatusChip, TopBar, SPARKLE } from '../components/ui';
 import { heroGradient } from '@apex/ui-tokens';
 import { workingDeal } from '../lib/working-deal';
 
@@ -196,7 +196,22 @@ export default function Hub() {
             <br />
             sourcing to completion.
           </h1>
-          {isLoading || !R ? (
+          {/*
+            * `isLoading || !R` is true of a FAILURE too, so a refused
+            * `deals.list` left this row of portfolio figures shimmering for
+            * ever on the screen the app opens on. `dealsError` was already
+            * destructured above and consulted further down the page — the
+            * failure was shown THERE and this row went on loading beside it,
+            * which tells a reader something broke and then leaves them
+            * watching the headline numbers that will never arrive. Measured on
+            * 30 December: ten skeletons still shimmering fourteen seconds
+            * after the GETs were answered 500.
+            */}
+          {dealsError ? (
+            <div className="relative mt-7 max-w-[520px]">
+              <EmptyState error={dealsError} what="portfolio" onRetry={() => void refetchDeals()} />
+            </div>
+          ) : isLoading || !R ? (
             <div className="relative mt-7 flex flex-wrap gap-6 sm:gap-8" role="status" aria-label="Loading">
               {Array.from({ length: 5 }, (_, i) => (
                 <div key={i} className="opacity-25">

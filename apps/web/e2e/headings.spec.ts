@@ -128,3 +128,136 @@ test('every screen has one h1, on a deal with a saved appraisal', async ({ page 
     });
   }
 });
+
+/**
+ * The two CLIENT-facing screens, in the state a client meets when something is
+ * wrong — which is the state neither half of this rule could see.
+ *
+ * The walk above signs in as the FIRM and never opens either portal, so every
+ * assertion it makes is about the populated branch. `lib/screen-heading.test.ts`
+ * cannot see a branch at all: `BuyerPortal.tsx` and `InvestorPortal.tsx` each
+ * contain an `<h1`, and each put it in the statement rather than in the refusal.
+ * Measured in the browser on 30 December: `/portal/buyer`, opened by a member of
+ * the firm, rendered `heads: []` — not one heading of any level on the whole
+ * page, where the same screen opened by the buyer it belongs to renders
+ * h1 → h2 → h2 → h2. Neither portal is in `FRAME_HEADING`, so nothing supplied
+ * one either. These are the screens read by people who do not work at the firm,
+ * with nobody to ask how the page is laid out, and this is the page they reach
+ * on the day their purchase or their statement will not load.
+ *
+ * Two states, reached two different ways, because they are two different
+ * defects. FORBIDDEN is real and needs no stub — a member of the firm is not a
+ * buyer, so signing in normally and opening the buyer portal IS that state. The
+ * failure branch is reached by refusing the query, the way `load-failure.spec.ts`
+ * reaches every other screen's.
+ */
+async function refuseQueries(page: Page) {
+  await page.route('**/trpc/**', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const ops = (new URL(route.request().url()).pathname.split('/trpc/')[1] ?? '').split(',').length;
+    const one = { error: { json: { message: 'boom', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } } } };
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify(Array.from({ length: Math.max(1, ops) }, () => one)) });
+  });
+}
+
+test('a client-facing portal keeps its outline when it cannot show anything', async ({ page }) => {
+  test.setTimeout(60_000);
+  await signIn(page);
+
+  // FORBIDDEN: a member of the firm holds no reserved plot, so this is the
+  // real refusal, rendered by the real server.
+  await page.goto('/portal/buyer');
+  await expect(page.getByText('This portal is for buyers')).toBeVisible();
+  await expect(
+    page.locator('h1'),
+    'the buyer portal renders no h1 when the viewer holds no plot — a client reaching it by screen reader finds no outline at all',
+  ).toHaveCount(1);
+
+  // and it does not tell the reader to contact a role this product never names:
+  // `lib/client-contact.test.ts` removed the invented "Sarah Reeve · Sales
+  // progressor" card, and nothing in the schema stores a progressor.
+  await expect(page.getByText(/sales progressor/i)).toHaveCount(0);
+
+  // The failure branch of each portal, refused rather than forbidden.
+  await refuseQueries(page);
+  for (const route of ['/portal/buyer', '/portal/investor']) {
+    await test.step(route, async () => {
+      await page.goto(route);
+      await expect(
+        page.locator('h1'),
+        `${route} renders no h1 when its query fails`,
+      ).toHaveCount(1, { timeout: 15_000 });
+      await expect(page.locator('h1')).not.toBeEmpty();
+    });
+  }
+});
+
+/**
+ * Every screen keeps its outline when its queries FAIL.
+ *
+ * The walk at the top of this file opens each route with a healthy server, and
+ * `lib/screen-heading.test.ts` cannot see a render branch at all. Between them
+ * they prove each route renders one `h1` when its data ARRIVES and say nothing
+ * about the page a valuer meets when it does not. The portal case above found
+ * that gap on the two CLIENT-facing screens; this asks it of the firm's own.
+ *
+ * It counts only once the screen has STOPPED loading, and the selector for that
+ * is the point. `Skeleton` renders `class="skeleton"` — a hand-written shimmer
+ * in `index.css`, not a Tailwind animation — so a poll looking for
+ * `animate-pulse`/`animate-spin` reports "not busy" on a page showing nothing
+ * but skeletons. An earlier version of this case did exactly that and named
+ * three screens as having no heading; they were mid-skeleton, and the real
+ * defect was the selector. `load-failure.spec.ts`'s own helper carried the same
+ * blind spot, where it was masked because `failed` had to be true as well.
+ */
+async function settled(page: Page): Promise<boolean> {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    const busy = await page.evaluate(() =>
+      [...document.querySelectorAll('.skeleton, [class*=animate-pulse], [class*=animate-spin]')]
+        .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).length);
+    if (busy === 0) return true;
+    await page.waitForTimeout(250);
+  }
+  return false;
+}
+
+test('every screen keeps one h1 when its queries fail', async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+
+  await page.goto('/board');
+  await page.waitForLoadState('networkidle');
+  const deals = await page.locator('a[href^="/deal/"]').evaluateAll((as) =>
+    as.map((a) => [a.getAttribute('href') ?? '', (a.textContent ?? '').trim()] as const),
+  );
+  const deal = (deals.find(([, name]) => /Northgate/i.test(name)) ?? deals[deals.length - 1])?.[0];
+  expect(deal, 'the pipeline lists at least one deal').toBeTruthy();
+  await page.goto(deal!);
+  await page.waitForLoadState('networkidle');
+  const tabs = [...new Set(await page.locator(`a[href^="${deal}/"]`).evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? '')))];
+
+  // every GET answered 500 — one error per operation, so a batch is not short an entry
+  await page.route('**/trpc/**', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const ops = (new URL(route.request().url()).pathname.split('/trpc/')[1] ?? '').split(',').length;
+    const one = { error: { json: { message: 'boom', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } } } };
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify(Array.from({ length: Math.max(1, ops) }, () => one)) });
+  });
+
+  const routes = ['/', '/board', deal!, ...tabs, '/portfolio/pack', '/calendar', '/benchmarking', '/integrations', '/settings', '/investors', '/field'];
+  for (const route of routes) {
+    await test.step(route.replace(deal!, '/deal/…'), async () => {
+      await page.goto(route);
+      const stopped = await settled(page);
+      const count = await page.locator('h1').count();
+      // soft, so one run names every screen that loses its outline rather than the first
+      expect
+        .soft(stopped, `${route} never stopped loading with its queries refused — a panel whose query has already failed is shimmering for ever`)
+        .toBe(true);
+      expect
+        .soft(count, `${route} renders ${count} h1 with its queries refused — a valuer meeting this page has no outline`)
+        .toBe(1);
+    });
+  }
+});

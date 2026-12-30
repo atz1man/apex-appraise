@@ -1777,10 +1777,140 @@ export default function DevelopmentAppraisal() {
                 </>
               )}
             </div>
+
+            {/*
+              THE ANALYSIS GETS THE ROOM, because it is the reason the screen exists.
+
+              Both of these used to sit in the 330px right rail beside the inputs.
+              Measured at a 1440px viewport on the demo scheme: the rail was 330px
+              wide, the sensitivity grid rendered as a six-column money table 282px
+              across with 32px cells, and its own heading wrapped mid-phrase
+              ("Sensitivity — GDV ×" / "build") — while the main column beside it
+              ran 1,315px of empty grey on the General tab, 62% of the page. Nine of
+              the ten tabs were over 40% dead. The depth was not missing; it was
+              drawn three times too small next to the space it needed.
+
+              They sit under the tab's inputs now, at the full width of the main
+              column, side by side from `xl` where there is room for two and stacked
+              below it. The rail keeps the running residual — the figure a valuer
+              watches change while editing, narrow by nature and a good fit for
+              330px — and the tab's tasks.
+            */}
+            <div className="grid grid-cols-1 gap-4 xl:[grid-template-columns:minmax(0,1fr)_minmax(0,1fr)]">
+              <Panel level={2}
+                title="Sensitivity — GDV × build"
+                right={
+                  <SegmentedToggle
+                    options={[['roc', 'RoC'], ['profit', 'Profit'], ['residual', 'Residual']]}
+                    value={sensTab}
+                    onChange={(v) => { setSensTouched(true); setSensTab(v); }}
+                  />
+                }
+              >
+                {/**
+                  * A PINNED metric states its one value and why, instead of drawing
+                  * it twenty-five times. The grid is not hidden behind a judgement
+                  * about what a valuer wants to see — the tab is still there, and
+                  * choosing it tells them what the model does rather than handing
+                  * them a wall of the same number to misread as "insensitive".
+                  */}
+                {sensResponse === 'pinned' ? (
+                  <div role="status">
+                    <div className="fig text-[22px] font-semibold text-brand-ink">{fmtMetric(sens[0]![0]!.value)}</div>
+                    <div className="text-[11px] text-ink-2 leading-relaxed mt-1">{sensNote}</div>
+                    <button
+                      className="mt-2 text-[11.5px] font-semibold text-brand-ink hover:underline"
+                      onClick={() => { setSensTouched(true); setSensTab(sensStructure.preferred); }}
+                    >
+                      Sensitise {sensStructure.preferred === 'residual' ? 'the residual land value' : sensStructure.preferred === 'roc' ? 'return on cost' : 'profit'} instead →
+                    </button>
+                  </div>
+                ) : (
+                <>
+                {/* a metric that answers on one axis only says so, rather than
+                    leaving a reader to wonder why every row is identical */}
+                {sensNote && <div className="mb-2 text-[10.5px] text-ink-2 leading-relaxed">{sensNote}</div>}
+                <table className="w-full">
+                  <thead>
+                    <tr>
+                      <th className="label-mono text-ink-3 text-left pb-1.5">Build ↓</th>
+                      {steps.map((s) => (
+                        <th key={s} className="label-mono text-ink-3 text-right pb-1.5">{colLabel(s)}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sens.map((row, ri) => (
+                      <tr key={ri}>
+                        <td className="fig text-[10.5px] text-ink-3 py-[3px]">{colLabel(steps.slice().reverse()[ri])}</td>
+                        {row.map((cell, ci) => (
+                          <td key={ci} className="p-[2px]">
+                            <div
+                              className="fig rounded-[5px] px-1 py-[5px] text-right text-[10.5px] font-medium"
+                              style={{ ...cellStyle(cell.value, cell.ratio), outline: cell.isBase ? '2px solid rgb(var(--brand-ink, 20 80 59))' : 'none' }}
+                            >
+                              {fmtMetric(cell.value)}
+                            </div>
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="mt-1.5 text-[10.5px] text-ink-3">Columns: GDV. Rows: build cost. Base cell outlined.</div>
+                </>
+                )}
+              </Panel>
+
+              <Panel level={2}
+                title="Risk — Monte Carlo"
+                right={<span className="fig text-[10.5px] text-ink-3">{risk.iterations} runs · land held at {fM(risk.landFixed)}</span>}
+              >
+                {(() => {
+                  return (
+                    <>
+                      {/* the SHAPE, not three numbers — see charts.tsx. The old band
+                          drew P10–P90 as a flat rectangle, which draws every
+                          distribution identically whatever its tail. */}
+                      <div data-mark="mc-range">
+                        <ProfitDistribution
+                          bins={risk.histogram}
+                          p10={risk.profit.p10}
+                          p50={risk.profit.p50}
+                          p90={risk.profit.p90}
+                          probLoss={risk.probLoss}
+                          iterations={risk.iterations}
+                        />
+                      </div>
+                      <div className="mt-3 grid grid-cols-2 gap-2.5">
+                        <div className="rounded-[10px] bg-tint-success px-3 py-2.5">
+                          <div className="label-mono text-ink-3">Prob ≥ target profit</div>
+                          <div className="fig text-[16px] font-semibold text-brand-ink">{Math.round(risk.probAtTarget * 100)}%</div>
+                        </div>
+                        <div className="rounded-[10px] px-3 py-2.5" style={{ background: risk.probLoss > 0.1 ? 'rgb(var(--status-red-bg, 249 234 231))' : 'rgb(var(--sunken-2, 240 239 233))' }}>
+                          <div className="label-mono text-ink-3">Prob of loss</div>
+                          <div className="fig text-[16px] font-semibold" style={{ color: risk.probLoss > 0.1 ? 'rgb(var(--status-red, 178 58 46))' : 'rgb(var(--ink-2b, 110 114 105))' }}>
+                            {Math.round(risk.probLoss * 100)}%
+                          </div>
+                        </div>
+                      </div>
+                      <div className="mt-2 text-[10.5px] text-ink-3 leading-snug">
+                        Sales ±7.5% / build ±5% (1σ, normal). PoC band {formatPct(risk.poc.p10)}–{formatPct(risk.poc.p90)}.
+                      </div>
+                    </>
+                  );
+                })()}
+              </Panel>
+            </div>
           </div>
 
-          {/* right rail: result summary + breakdown + sensitivity + tasks */}
-          <aside className="flex flex-col gap-4">
+          {/*
+            The rail STICKS, which it could not do while it was 2,100px tall.
+            Shedding the two analysis panels left the running residual and the
+            tab's tasks, so it now fits a screen — and the residual is the figure
+            somebody is watching while they change an input twelve rows down.
+          */}
+          <aside className="flex flex-col gap-4 self-start lg:sticky lg:top-4">
             <Panel
               header={
                 <div>
@@ -1802,111 +1932,6 @@ export default function DevelopmentAppraisal() {
                 <span>Total cost</span>
                 <span className="fig font-semibold">{fM(R.totalCost)}</span>
               </div>
-            </Panel>
-
-            <Panel level={2}
-              title="Sensitivity — GDV × build"
-              right={
-                <SegmentedToggle
-                  options={[['roc', 'RoC'], ['profit', 'Profit'], ['residual', 'Residual']]}
-                  value={sensTab}
-                  onChange={(v) => { setSensTouched(true); setSensTab(v); }}
-                />
-              }
-            >
-              {/**
-                * A PINNED metric states its one value and why, instead of drawing
-                * it twenty-five times. The grid is not hidden behind a judgement
-                * about what a valuer wants to see — the tab is still there, and
-                * choosing it tells them what the model does rather than handing
-                * them a wall of the same number to misread as "insensitive".
-                */}
-              {sensResponse === 'pinned' ? (
-                <div role="status">
-                  <div className="fig text-[22px] font-semibold text-brand-ink">{fmtMetric(sens[0]![0]!.value)}</div>
-                  <div className="text-[11px] text-ink-2 leading-relaxed mt-1">{sensNote}</div>
-                  <button
-                    className="mt-2 text-[11.5px] font-semibold text-brand-ink hover:underline"
-                    onClick={() => { setSensTouched(true); setSensTab(sensStructure.preferred); }}
-                  >
-                    Sensitise {sensStructure.preferred === 'residual' ? 'the residual land value' : sensStructure.preferred === 'roc' ? 'return on cost' : 'profit'} instead →
-                  </button>
-                </div>
-              ) : (
-              <>
-              {/* a metric that answers on one axis only says so, rather than
-                  leaving a reader to wonder why every row is identical */}
-              {sensNote && <div className="mb-2 text-[10.5px] text-ink-2 leading-relaxed">{sensNote}</div>}
-              <table className="w-full">
-                <thead>
-                  <tr>
-                    <th className="label-mono text-ink-3 text-left pb-1.5">Build ↓</th>
-                    {steps.map((s) => (
-                      <th key={s} className="label-mono text-ink-3 text-right pb-1.5">{colLabel(s)}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {sens.map((row, ri) => (
-                    <tr key={ri}>
-                      <td className="fig text-[10.5px] text-ink-3 py-[3px]">{colLabel(steps.slice().reverse()[ri])}</td>
-                      {row.map((cell, ci) => (
-                        <td key={ci} className="p-[2px]">
-                          <div
-                            className="fig rounded-[5px] px-1 py-[5px] text-right text-[10.5px] font-medium"
-                            style={{ ...cellStyle(cell.value, cell.ratio), outline: cell.isBase ? '2px solid rgb(var(--brand-ink, 20 80 59))' : 'none' }}
-                          >
-                            {fmtMetric(cell.value)}
-                          </div>
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="mt-1.5 text-[10.5px] text-ink-3">Columns: GDV. Rows: build cost. Base cell outlined.</div>
-              </>
-              )}
-            </Panel>
-
-            <Panel level={2}
-              title="Risk — Monte Carlo"
-              right={<span className="fig text-[10.5px] text-ink-3">{risk.iterations} runs · land held at {fM(risk.landFixed)}</span>}
-            >
-              {(() => {
-                return (
-                  <>
-                    {/* the SHAPE, not three numbers — see charts.tsx. The old band
-                        drew P10–P90 as a flat rectangle, which draws every
-                        distribution identically whatever its tail. */}
-                    <div data-mark="mc-range">
-                      <ProfitDistribution
-                        bins={risk.histogram}
-                        p10={risk.profit.p10}
-                        p50={risk.profit.p50}
-                        p90={risk.profit.p90}
-                        probLoss={risk.probLoss}
-                        iterations={risk.iterations}
-                      />
-                    </div>
-                    <div className="mt-3 grid grid-cols-2 gap-2.5">
-                      <div className="rounded-[10px] bg-tint-success px-3 py-2.5">
-                        <div className="label-mono text-ink-3">Prob ≥ target profit</div>
-                        <div className="fig text-[16px] font-semibold text-brand-ink">{Math.round(risk.probAtTarget * 100)}%</div>
-                      </div>
-                      <div className="rounded-[10px] px-3 py-2.5" style={{ background: risk.probLoss > 0.1 ? 'rgb(var(--status-red-bg, 249 234 231))' : 'rgb(var(--sunken-2, 240 239 233))' }}>
-                        <div className="label-mono text-ink-3">Prob of loss</div>
-                        <div className="fig text-[16px] font-semibold" style={{ color: risk.probLoss > 0.1 ? 'rgb(var(--status-red, 178 58 46))' : 'rgb(var(--ink-2b, 110 114 105))' }}>
-                          {Math.round(risk.probLoss * 100)}%
-                        </div>
-                      </div>
-                    </div>
-                    <div className="mt-2 text-[10.5px] text-ink-3 leading-snug">
-                      Sales ±7.5% / build ±5% (1σ, normal). PoC band {formatPct(risk.poc.p10)}–{formatPct(risk.poc.p90)}.
-                    </div>
-                  </>
-                );
-              })()}
             </Panel>
 
             <Panel level={2} title={`Tasks — ${aspect}`} right={<span className="fig text-[11px] text-ink-3">{tasks?.filter((t) => !t.done).length ?? 0} open</span>}>

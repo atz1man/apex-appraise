@@ -5,7 +5,7 @@ import { DEFAULT_REGION, REGION_PROFILES, REGIONS, regionProfile, type Region } 
 import { clearSession, getPrincipal, setSession, trpc } from '../lib/trpc';
 import { useToast } from '../components/Toast';
 import { ApiKeysPanel, BankPanel, SsoPanel, WebhooksPanel, XeroPanel } from '../components/settings-integrations';
-import { Avatar, Button, FirmMark, FormError, Panel, PlanLocked, Skeleton, SkeletonRows, StatCard, StatusChip, TopBar , writeAttrs} from '../components/ui';
+import { Avatar, Button, EmptyState, FirmMark, FormError, Panel, PlanLocked, Skeleton, SkeletonRows, StatCard, StatusChip, TopBar , writeAttrs} from '../components/ui';
 import { loadFailure } from '../lib/load-failure';
 import { featureName, featurePlanName, usePlanFeatures } from '../lib/plan';
 
@@ -31,7 +31,7 @@ function roleTone(role: string): StatusKey {
 function OrganisationPanel({ isAdmin }: { isAdmin: boolean }) {
   const toast = useToast();
   const utils = trpc.useUtils();
-  const { data: org, isLoading } = trpc.org.get.useQuery();
+  const { data: org, isLoading, error: orgError, refetch: refetchOrg } = trpc.org.get.useQuery();
   const [name, setName] = useState<string | null>(null);
   const [rics, setRics] = useState<string | null>(null);
   const update = trpc.org.update.useMutation({
@@ -79,6 +79,21 @@ function OrganisationPanel({ isAdmin }: { isAdmin: boolean }) {
     }
   };
 
+  /*
+   * `isLoading || !org` is true of a FAILURE too, so a refused `org.get` left
+   * this panel shimmering indefinitely with nothing saying why. Measured on
+   * 30 December, fourteen seconds after the GETs were answered 500. The
+   * convention is already in this file — `portalAccess.list` below destructures
+   * its `error` and prints `loadFailure(...).title` — which is what makes these
+   * two panels omissions rather than a choice.
+   */
+  if (orgError) {
+    return (
+      <Panel level={2} title="Organisation">
+        <EmptyState error={orgError} what="organisation" onRetry={() => void refetchOrg()} />
+      </Panel>
+    );
+  }
   if (isLoading || !org) {
     return (
       <Panel level={2} title="Organisation">
@@ -1022,7 +1037,7 @@ function ErrorsPanel() {
 function PolicyPanel({ isAdmin }: { isAdmin: boolean }) {
   const utils = trpc.useUtils();
   const toast = useToast();
-  const { data: policy, isLoading } = trpc.org.policy.useQuery();
+  const { data: policy, isLoading, error: policyError, refetch: refetchPolicy } = trpc.org.policy.useQuery();
   const [form, setForm] = useState<Record<string, string> | null>(null);
   /**
    * The stamp of the policy this panel loaded, so a second admin's save is
@@ -1064,6 +1079,14 @@ function PolicyPanel({ isAdmin }: { isAdmin: boolean }) {
     },
   });
 
+  // the same conflation as the Organisation panel above, same measurement
+  if (policyError) {
+    return (
+      <Panel level={2} title="Valuation policy">
+        <EmptyState error={policyError} what="firm policy" onRetry={() => void refetchPolicy()} />
+      </Panel>
+    );
+  }
   if (isLoading || !form) {
     return (
       <Panel level={2} title="Valuation policy">
