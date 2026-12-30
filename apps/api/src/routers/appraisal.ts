@@ -29,6 +29,7 @@ import {
   type AutoAppraisalResult,
 } from '@apex/appraisal-engine';
 import { zAppraisalInput, zExtraction, type Extraction } from '@apex/types';
+import { syncDealHeadline } from '../deal-headline';
 import { appraisalRowToEngineInput, J, P, toPence } from '../mappers.js';
 import { AI_ACTOR, AI_NONE_STATEMENT, AI_STANDING_STATEMENT, AI_TOUCHPOINTS } from '../ai-disclosure.js';
 import { adminProcedure, internalProcedure, requiresFeature, router } from '../trpc.js';
@@ -63,34 +64,6 @@ function fullResult(input: z.infer<typeof zAppraisalInput>) {
       })
     : null;
   return { result, jv };
-}
-
-/**
- * The deal card's headline figures, which are the CURRENT appraisal's.
- *
- * The pipeline board, the Hub and the deal card all read these columns rather
- * than running the engine, so anything that changes which version is current
- * has to write them. `save` did. `restore` did not — so restoring a prudent
- * appraisal to undo an optimistic one left the whole firm's pipeline showing
- * the version that had just been replaced, until somebody happened to save
- * again. Measured: current appraisal GDV £3,150,000, deal card £4,500,000, and
- * `deals.exposure` — which recomputes from the appraisal row — disagreeing with
- * the board about the same deal.
- *
- * One function, because a rule written in two places is one place away from
- * being written in one.
- */
-async function syncDealHeadline(prisma: any, dealId: string, result: { gdv: number; profit: number; poc: number; equity: number }) {
-  await prisma.deal.update({
-    where: { id: dealId },
-    data: {
-      gdv: toPence(result.gdv),
-      forecastProfit: toPence(result.profit),
-      roc: result.poc,
-      equityRequired: toPence(result.equity),
-      viability: result.poc >= 0.17 ? 'PROCEED' : result.poc >= 0.1 ? 'CAUTION' : 'DECLINE',
-    },
-  });
 }
 
 /** persistence payload for appraisal inputs (money £ → pence) */

@@ -57,7 +57,15 @@ import { expect, test, type Page } from '@playwright/test';
  *     rather than left reading plausibly.
  * Driven against the whole tree with the original 300% defect planted back into
  * `Workbench.tsx`, it names that bar, its route and the panel's own text.
- * Driven against the tree as it stands: 102 bars, none misdrawn.
+ * Driven against the tree as it stands: none misdrawn.
+ *
+ * THE FLOORS ARE CALIBRATED AGAINST A FRESH SEED, which is the third thing the
+ * measuring got wrong. They were first set from this machine's dev database,
+ * where years of e2e runs had grown the workspace to 62 deals and the field app
+ * drew 49 bars; a freshly seeded workspace has 11 and draws 17, so a floor of 20
+ * would have passed here and failed in CI on the very run it was written in.
+ * The counts are printed in the failure message, because a floor nobody can see
+ * the actual number beside is a floor somebody will "fix" by lowering it.
  */
 
 const signIn = async (page: Page) => {
@@ -199,8 +207,8 @@ test('no bar is drawn at a width its own number contradicts', async ({ page }) =
    * that is not a regression.
    */
   expect(counts['/benchmarking'], 'no quartile bars on Benchmarking — the walk did not wait for them').toBeGreaterThanOrEqual(3);
-  expect(counts['/field'] ?? 0, 'no bars in the field app, which is built out of them').toBeGreaterThanOrEqual(20);
-  expect(measured, 'the walk found almost no bars, so it has not checked what it claims to').toBeGreaterThan(60);
+  expect(counts['/field'] ?? 0, 'no bars in the field app, which is built out of them').toBeGreaterThanOrEqual(10);
+  expect(measured, `the walk found almost no bars, so it has not checked what it claims to: ${JSON.stringify(counts)}`).toBeGreaterThan(40);
   expect(faults, `bars drawn at a width their own figure contradicts:\n${faults.join('\n')}`).toEqual([]);
 
   /**

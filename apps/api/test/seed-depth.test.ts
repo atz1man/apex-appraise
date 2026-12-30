@@ -105,6 +105,59 @@ describe('demo seed depth', () => {
   });
 
   /**
+   * A DEAL CARD STATES ITS OWN APPRAISAL'S FIGURES.
+   *
+   * `Deal.gdv`, `forecastProfit`, `roc`, `equityRequired` and `viability` are
+   * columns, not derivations: the pipeline board, the Hub, the deal card and
+   * `/api/v1/deals` all read them rather than running the engine, which is why
+   * `syncDealHeadline` exists and why `appraisal.save` and `appraisal.restore`
+   * both call it. Neither seed did. Measured on 30 December, before they did:
+   * FIVE of the eleven demo deals carried a headline their own appraisal does
+   * not produce, because `demo-seed.ts` types those figures by hand and
+   * `demo-seed-depth.ts` then derives whole units to approximate the typed GDV,
+   * which rounds — 5.8% out on Kingsway Retail Units, where a commercial scheme
+   * has few enough units that one rounding step is a large fraction of the
+   * total. Return on cost read 18.0% against the engine's 22.0% there, 20.0%
+   * against 25.0% on Elm Grove and 21.0% against 25.0% on Clovelly Road.
+   *
+   * The sharp one is the CHIP: Kingsway's viability read CAUTION where the
+   * engine's figures make it PROCEED. That is a different commercial
+   * recommendation on the first filter anybody applies to a pipeline, on the
+   * one workspace a prospect can try — and `/api/v1/deals` served the same
+   * stale GDV to a customer's own system under the identical field name that
+   * `/api/v1/deals/:id` computes from the engine, so an integrator summing the
+   * list got a portfolio total that disagreed with every deal in it.
+   *
+   * Checked by running the engine over the stored row, the way the cost-plan
+   * rule above is, rather than by restating what the seed intended. The
+   * tolerance is two pence against a figure held in pence, for the float that
+   * produced it; `roc` is a ratio and is exact.
+   */
+  it('gives every deal the headline figures its own appraisal produces', async () => {
+    const deals = await dealsWithCounts();
+    let checked = 0;
+    for (const d of deals) {
+      const row = await prisma.appraisal.findFirst({ where: { dealId: d.id, isCurrent: true } });
+      if (!row) continue;
+      checked++;
+      const engine = computeAppraisal(appraisalRowToEngineInput(row));
+      const deal = await prisma.deal.findUnique({
+        where: { id: d.id },
+        select: { gdv: true, forecastProfit: true, roc: true, equityRequired: true, viability: true },
+      });
+      const pence = (x: number) => Math.round(x * 100);
+      expect(Number(deal!.gdv), `${d.name}: deal card GDV vs the engine`).toBeCloseTo(pence(engine.gdv), -0.5);
+      expect(Number(deal!.forecastProfit), `${d.name}: forecast profit vs the engine`).toBeCloseTo(pence(engine.profit), -0.5);
+      expect(deal!.roc, `${d.name}: return on cost vs the engine`).toBeCloseTo(engine.poc, 9);
+      expect(Number(deal!.equityRequired), `${d.name}: equity required vs the engine`).toBeCloseTo(pence(engine.equity), -0.5);
+      // the chip is a conclusion drawn from the ratio, so it follows it
+      const expected = engine.poc >= 0.17 ? 'PROCEED' : engine.poc >= 0.1 ? 'CAUTION' : 'DECLINE';
+      expect(deal!.viability, `${d.name}: viability chip vs the engine's return on cost`).toBe(expected);
+    }
+    expect(checked, 'no demo deal has a current appraisal, so this checked nothing').toBeGreaterThan(5);
+  });
+
+  /**
    * A comparable SITS where its own text says it does.
    *
    * Each seeded row's meta reads "Sold Apr 2026 · 0.6 mi · 730 ft²", and until

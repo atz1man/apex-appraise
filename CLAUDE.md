@@ -32,7 +32,7 @@ memory, or commits between the two.
 - `pnpm install && pnpm db:push && pnpm seed && pnpm dev` — full local start.
 - `pnpm --filter @apex/appraisal-engine test` — engine tests (319; golden Bournemouth fixture
   locked to the penny — GDV £4,278,000, residual £406,711.36, PoC 25%).
-- `cd apps/api && npx vitest run` — API tests (1566). See the container gotcha below before
+- `cd apps/api && npx vitest run` — API tests (1567). See the container gotcha below before
   trusting a green run.
 - `cd apps/web && npx vitest run` — web unit tests (446): the pure decision modules in
   `src/lib` (words, report-dates, valuation-confidence, situation, oneEngine, exportXlsx,
@@ -1383,6 +1383,31 @@ the point, so read the failure rather than adding an exemption.
   context that made it meaningless. A first version asserted `varies` means 25 distinct values and
   failed on priced-land RoC at 24 — two cells coincide to the penny, which is a coincidence of one
   fixture and not the property being claimed; it asserts both AXES move.
+- **A deal card states its own appraisal's figures** (a rule in `seed-depth.test.ts` +
+  `apps/api/src/deal-headline.ts`). `Deal.gdv`, `forecastProfit`, `roc`, `equityRequired` and
+  `viability` are COLUMNS, not derivations: the pipeline board, the Hub, the deal card and
+  `/api/v1/deals` all read them rather than running the engine, which is why `syncDealHeadline`
+  exists and why `appraisal.save` and `appraisal.restore` both call it — its own comment records
+  the defect being found once already, when `restore` did not and the board showed £4,500,000
+  against a current appraisal of £3,150,000. THE SEEDS WERE THE THIRD SITE. Measured on 30
+  December: five of the eleven demo deals carried a headline their own appraisal does not produce,
+  because `demo-seed.ts` types those figures by hand and `demo-seed-depth.ts` then derives whole
+  units to approximate the typed GDV, which rounds — 5.8% out on Kingsway Retail Units, where a
+  commercial scheme has few enough units that one rounding step is a large fraction of the total.
+  Return on cost read 18.0% against the engine's 22.0% there, 20.0% against 25.0% on Elm Grove,
+  21.0% against 25.0% on Clovelly Road. The sharp one is the CHIP: Kingsway's viability read
+  CAUTION where the engine's figures make it PROCEED — a different commercial recommendation on
+  the first filter anybody applies to a pipeline, on the one workspace a prospect can try. And
+  `/api/v1/deals` served that same stale GDV to a customer's own system under the identical field
+  name `/api/v1/deals/:id` computes from the engine, so an integrator summing the list got a
+  portfolio total disagreeing with every deal in it. ONE sync site, in `demo-seed.ts` after
+  `seedDepth`, because that loop covers every deal either file writes an appraisal for — the first
+  version also synced inside `seedDepth` and the mutant proved it redundant. The function moved to
+  a module of its own so a seed can reach it without importing a tRPC router, and goes through
+  `currentAppraisal`, which `one-current-read-sweep` caught the first version spelling out by hand.
+  The guard runs the engine over the stored row the way the cost-plan rule beside it does, rather
+  than restating what the seed intended; measured after: ten deals with a current appraisal, none
+  disagreeing. Two mutants, both killed once the sync was collapsed to one site.
 - **A bar drawn for a number is drawn AT that number** (`e2e/bar-fidelity.spec.ts`). This product
   states a lot of figures as a fill inside a track — a share of a reconciled opinion, a weight on a
   valuation approach, a cost package against its budget, a storage quota — and every track CLIPS,
