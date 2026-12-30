@@ -11,6 +11,8 @@ import { registerTiles } from '../src/tiles.js';
 import { registerStaticMap } from '../src/staticmap.js';
 import { registerUploads } from '../src/uploads.js';
 import { registerWebhooks } from '../src/webhooks.js';
+import { normalisePath } from '../src/errors.js';
+import { newShareToken } from '../src/share.js';
 
 /**
  * The routes that are not procedures.
@@ -135,5 +137,70 @@ describe('the raw routes', () => {
     // something that is not there
     const urls = new Set((await realRoutes()).map(key));
     expect(Object.keys(NO_PROVENANCE).filter((k) => !urls.has(k))).toEqual([]);
+  });
+});
+
+/**
+ * No route this app DECLARES is long enough for the fault log to mistake it for
+ * a credential.
+ *
+ * `normalisePath` (`src/errors.ts`) folds an opaque path segment of 20
+ * characters or more to `:id`, because a report share token is 43 characters of
+ * base64url and was being stored verbatim in `ErrorEvent.path` — a live
+ * credential in the table that gets pasted into tickets, and twenty rows where
+ * one belonged. The threshold is a LENGTH rather than a guess about how random a
+ * string looks, which is only safe while no real route segment reaches it: the
+ * longest this app declares is `billing_portal` at 14.
+ *
+ * So that margin is measured rather than remembered. If somebody adds
+ * `/organisation-settings`, this fails here instead of quietly turning that
+ * route into `:id` in the one log that says what is broken — and the fix is a
+ * shorter segment or a deliberate change to the rule, not an exemption.
+ *
+ * Both doors are checked, because faults arrive through both: the raw routes a
+ * server hands out, and the browser's own route table, whose URLs reach
+ * `captureError` as CLIENT_RENDER faults. Reading `App.tsx` from here is the
+ * same cross-tree read `agent-docs` makes of `AGENTS.md`; what must not be
+ * copied between suites is the answer, not the regex.
+ */
+describe('declared routes stay shorter than the fault log folds', () => {
+  /**
+   * It drives `normalisePath` ITSELF rather than re-stating its threshold.
+   *
+   * The first version held a local `LIMIT = 20` and compared segment lengths to
+   * it, which tested its own constant: lowering the real rule to 10 — which
+   * would fold `billing_portal` on every fault from that route — passed all
+   * twenty tests. That is this repo's standing warning met head on, so the
+   * question asked here is the only one that cannot drift: given a route this
+   * app declares, does the fault log keep it, or does it turn it into `:id`?
+   */
+  const folds = (url: string) => {
+    const kept = url
+      .split('/')
+      .filter((s) => s && !s.startsWith(':') && !s.startsWith('*'))
+      .join('/');
+    return normalisePath(kept) !== kept;
+  };
+
+  it('is true of every raw route the real server registers', async () => {
+    const routes = await realRoutes();
+    expect(routes.length, 'the collector found nothing, so this proved nothing').toBeGreaterThan(10);
+    const folded = routes.map((r) => r.url).filter(folds);
+    expect(folded, `the fault log would fold a word out of these: ${folded.join(', ')}`).toEqual([]);
+  });
+
+  it("is true of every path in the browser's route table", () => {
+    const app = readFileSync(join(API_SRC, '..', '..', 'web', 'src', 'App.tsx'), 'utf8');
+    const paths = [...app.matchAll(/path="([^"]+)"/g)].map((m) => m[1]!);
+    expect(paths.length, 'the route table was not found, so this proved nothing').toBeGreaterThan(20);
+    const folded = paths.filter(folds);
+    expect(folded, `the fault log would fold a word out of these: ${folded.join(', ')}`).toEqual([]);
+  });
+
+  /** Finds what it is meant to find, in both directions. */
+  it('folds a route word long enough to look like a token, and a real token', () => {
+    expect(folds('/organisation-settings/billing')).toBe(true);
+    expect(folds(`/shared/${newShareToken().token}.pdf`)).toBe(true);
+    expect(folds('/deal/overview'), 'a route of ordinary words').toBe(false);
   });
 });

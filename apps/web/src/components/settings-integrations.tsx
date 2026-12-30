@@ -5,6 +5,7 @@ import { useToast } from './Toast';
 import { Button, FormError, Panel, PlanLocked, StatusChip , writeAttrs} from './ui';
 import { featureName, featurePlanName, usePlanFeatures } from '../lib/plan';
 import { codeCount, recoveryStatus } from '../lib/sso-recovery';
+import { enforceDecision, enforceToggleDisabled } from '../lib/sso-enforce';
 
 /**
  * The three surfaces that make PlotMerit something other systems talk to: API keys,
@@ -694,33 +695,36 @@ export function SsoPanel({ isAdmin }: { isAdmin: boolean }) {
       </div>
 
       {/*
-        The switch is UNAVAILABLE until a sign-in has succeeded through this
-        connection, because turning it on refuses every password in the
-        workspace — and turning it back off needs an admin who can sign in,
-        which by then means only through the identity provider. The copy used to
-        say "make sure you can sign in this way before turning it on", which put
-        the whole weight of a permanent lockout on the administrator reading
-        carefully. `org.saveSso` refuses it too; this is so the reason is on
-        screen rather than arriving as a rejected save.
+        The switch is UNAVAILABLE until a sign-in has succeeded through the
+        credentials THIS FORM would save, because turning it on refuses every
+        password in the workspace — and turning it back off needs an admin who
+        can sign in, which by then means only through the identity provider. The
+        copy used to say "make sure you can sign in this way before turning it
+        on", which put the whole weight of a permanent lockout on the
+        administrator reading carefully. `org.saveSso` refuses it too; this is so
+        the reason is on screen rather than arriving as a rejected save.
+
+        The decision is `lib/sso-enforce.ts`, which says why the proof is a fact
+        about a configuration rather than about a workspace, and why OFF stays
+        reachable even when ON is not — standing enforcement down is the first
+        step of the migration the refusal names.
       */}
       {(() => {
-        const proven = !!sso?.lastLoginAt || !!sso?.enforced;
+        const decision = enforceDecision(sso ?? null, form);
         return (
           <label className="mt-3 flex items-start gap-2 text-[12px]">
             <input
               type="checkbox"
               className="mt-0.5"
               checked={form.enforced}
-              disabled={!proven}
+              disabled={enforceToggleDisabled(decision, form.enforced)}
               onChange={(e) => setForm({ ...form, enforced: e.target.checked })}
             />
             <span>
               <b className="font-semibold">Require single sign-on.</b>{' '}
               <span className="text-ink-2">
                 Password sign-in is refused for everyone here, including accounts that already have one.
-                {proven
-                  ? ' Turning it off again needs an admin who can sign in, so it will have to be through this provider.'
-                  : ' Save this configuration and sign in with it once first — until a sign-in has succeeded, enforcing it would lock this workspace out with no way back in.'}
+                {decision.note}
               </span>
             </span>
           </label>

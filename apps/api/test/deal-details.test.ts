@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { appRouter } from '../src/router.js';
 import { callerFor, expectDenied, makeTenant, prisma, resetDatabase, type Tenant } from './harness.js';
+import { shapeOf } from './zod-shape.js';
 
 /**
  * Editing a deal, and what a person is not allowed to type.
@@ -139,11 +140,10 @@ describe('somebody else’s deal', () => {
 
 /** The zod shape of deals.update's `patch`, read off the real router. */
 function patchShape(): Record<string, unknown> {
-  type ZodObjectish = { _def: { shape: () => Record<string, unknown> } };
   const procedures = (appRouter as unknown as { _def: { procedures: Record<string, { _def: { inputs: unknown[] } } > } })._def
     .procedures;
-  const input = procedures['deals.update']!._def.inputs[0] as ZodObjectish;
-  return (input._def.shape().patch as ZodObjectish)._def.shape();
+  const input = procedures['deals.update']!._def.inputs[0];
+  return shapeOf(shapeOf(input).patch);
 }
 
 /**

@@ -32,11 +32,11 @@ memory, or commits between the two.
 - `pnpm install && pnpm db:push && pnpm seed && pnpm dev` — full local start.
 - `pnpm --filter @apex/appraisal-engine test` — engine tests (319; golden Bournemouth fixture
   locked to the penny — GDV £4,278,000, residual £406,711.36, PoC 25%).
-- `cd apps/api && npx vitest run` — API tests (1314). See the container gotcha below before
+- `cd apps/api && npx vitest run` — API tests (1583). See the container gotcha below before
   trusting a green run.
-- `cd apps/web && npx vitest run` — web unit tests (388): the pure decision modules in
+- `cd apps/web && npx vitest run` — web unit tests (435): the pure decision modules in
   `src/lib` (words, report-dates, valuation-confidence, situation, oneEngine, exportXlsx,
-  firm-day, read-only, drawn-basis, photo-queue, photo-drain, sso-recovery, comp-proximity, approval-check, pack-pagination, pack-relayout, load-failure, valuer, client-contact, landing-claims, upload-failure, auto-defaults, working-deal, starting-income, review-source-versions, region, uk-regions, focus-trap, outline, section-name) plus the `no-raw-hex`, `asset-classes`, `hooks-order`, `route-reachable`,
+  firm-day, read-only, drawn-basis, photo-queue, photo-drain, sso-recovery, sso-enforce, comp-proximity, approval-check, pack-pagination, pack-relayout, load-failure, valuer, client-contact, landing-claims, upload-failure, auto-defaults, working-deal, starting-income, review-source-versions, region, uk-regions, focus-trap, outline, section-name) plus the `no-raw-hex`, `asset-classes`, `hooks-order`, `route-reachable`,
   `accessible-names`, `icon-tables`, `page-title`, `dialogs`, `destructive`, `unsaved`, `announcements`, `symbol-buttons`, `headings`, `screen-heading` and `write-controls` sweeps. The suite runs under `TZ=America/New_York` on purpose (`vite.config.ts` says
   why): in UTC or London a test asserting "30 June" passes whether or not the code pins a
   zone, so the guard would be decoration.
@@ -641,11 +641,41 @@ the point, so read the failure rather than adding an exemption.
   confirm) plus the one thing about the door that IS reachable — that an unenforced workspace
   offers no code field at all. It registers its OWN organisation, and that is not tidiness:
   enforcing SSO on the shared demo workspace would fail every concurrent spec at sign-in,
-  including its own cleanup. STILL OPEN: prevention on an EDIT. A changed issuer is still a
-  way to break a live connection; what has changed is that it is no longer a lockout. Making
-  the edit safe needs verify-before-promote — a pending connection, a test sign-in through it,
-  then promotion — which is a larger piece and sidesteps the migration problem rather than
-  solving it.
+  including its own cleanup.
+- **The proof belongs to the CREDENTIALS, not to the workspace** (`sso-enforcement.test.ts` +
+  `web/src/lib/sso-enforce.test.ts`). The precondition above reads `lastLoginAt` off the stored
+  row, and that row's proof was earned by the issuer, client id and secret stored AT THE TIME.
+  So the guard asked "has this workspace ever signed in", which is the same question only until
+  somebody edits those three fields. Measured on the committed code: an enforced connection
+  whose issuer was swapped to a different provider and whose client id was replaced with a typo
+  kept `enforced: true` AND kept a `lastLoginAt` of the month before — so the settings panel,
+  the one screen a locked-out firm looks at, read "last sign-in 4 November" beside credentials
+  nobody had ever signed in through, while every password in the workspace was refused. The
+  same defect as a panel reporting an analysis it never performed, in the one place where the
+  consequence is that nobody can get in. Both guards now ask whether the configuration THIS
+  SAVE LEAVES BEHIND has ever signed in, which is what `lastLoginAt`'s own comment always
+  claimed it meant. Two shapes, two sentences: enforcing on credentials the same save is
+  changing is refused (the old condition passed that VACUOUSLY — unenforced plus a stale stamp
+  plus a credential swap opened the door in one click), and changing credentials on an already
+  ENFORCED connection is refused outright, naming the migration: stand enforcement down, save,
+  sign in once, require it again. Every step was already there and already audited, and the
+  unused break-glass codes are kept across it, so the printed sheet in the drawer stays good.
+  The cost is a window where passwords work — the firm's own decision, taken knowingly, against
+  discovering by a failed sign-in that the only way in is gone. DOMAINS and the default role are
+  deliberately NOT credentials: neither can stop a handshake, so an edit to either leaves the
+  proof standing, which is what keeps the existing "unrelated edit" case working. The secret is
+  compared OPENED, not sealed — `seal` is nonced, so comparing ciphertext would call every
+  re-paste a change — and a stored secret this server cannot open counts as CHANGED, the
+  conservative direction. `lib/sso-enforce.ts` holds the browser half as a pure decision,
+  because two boundaries are easy to get the wrong way round: the switch may ALWAYS be turned
+  OFF (standing enforcement down is the first step of the migration, so greying it would grey
+  the one control the admin needs), and a TYPED secret counts as a change even if it equals the
+  stored one, because the browser cannot compare it — the panel is the more cautious of the two
+  on purpose. Seven mutants recorded, each killed by the assertion that names it, including the
+  transition guard reverted to its workspace-wide form and the secret dropped from the
+  credential set. STILL NOT PREVENTED, and no precondition can be: an expired signing
+  certificate and a provider that is simply down. An IdP that worked this morning passes every
+  check there is — that is what the recovery codes above are for.
 - `comparable-integrity.spec.ts` — the evidence grid's total and range use the
   workspace's rate unit. Missing evidence is not high confidence or a zero value.
   Blur saves are serialized, and Apply waits for them and any remaining edits
@@ -672,6 +702,37 @@ the point, so read the failure rather than adding an exemption.
   DNS rebinding without changing Host, TLS SNI or certificate verification. DNS
   failure at connection time fails closed. `outbound-connection.test.ts` drives a
   public preflight followed by private socket resolution through real fetch.
+- **A credential this product hands to an OUTSIDER does not land in the fault log**
+  (`errors.test.ts` + a guard in `raw-route-sweep.test.ts`). `errors.ts` redacts the message
+  and the stack, and `normalisePath` folds id-shaped path segments — its own comment names
+  the sharp case, `/terms/<48-hex signing token>`, "arriving through a door redaction does
+  not watch". `ID_SEGMENT` recognises what this app MINTS (a cuid, a UUID, a hex run, a
+  number) and not what it HANDS OUT: `newShareToken` is `randomBytes(32).toString('base64url')`,
+  43 characters of `A-Za-z0-9_-`. Measured through the real function:
+  `/shared/<token>.pdf` was stored verbatim. That token serves a signed valuation to anyone
+  holding it — `ReportShare`'s own comment calls the PDF-only surface "the whole security
+  design" — and `/shared/:token.pdf` is the route most likely to arrive here, since it renders
+  under a 60-second deadline with a capacity limit and a browser that can fail to close, so a
+  5xx from it is designed for rather than a surprise. The privacy notice (`Legal.tsx`) tells a
+  firm that "anything resembling a credential … is stripped before a fault is written down",
+  and for the one credential this product gives an outsider it was not — in the table
+  `errors.ts` says is "read by more people than the database is, exported into tickets, and
+  pasted into chats". BOTH reasons the function exists failed on that one route: because every
+  share token is unique, a renderer failing for twenty lenders wrote twenty ROWS rather than
+  incrementing one, evicting real faults from a 500-row table, which is exactly the eviction
+  the paragraph above it describes. An opaque segment of 20+ characters folds now, with the
+  extension taken off first (`/shared/<token>.pdf` is ONE segment) and kept in the output, so
+  `/shared/:id.pdf` still says which route it was. LENGTH, not entropy: every literal segment
+  this app declares is at most 14 characters (`billing_portal`), so 20 leaves margin with no
+  guess about how random a string looks. That margin is MEASURED rather than remembered —
+  the guard drives `normalisePath` over the real raw routes and the browser's route table and
+  fails if any declared route folds, so adding `/organisation-settings` fails there instead of
+  quietly turning that route into `:id` in the one log that says what is broken. Its first
+  version held its own `LIMIT = 20` and compared lengths to it, which tested its own constant:
+  lowering the real rule to 10 passed all twenty tests. Five mutants, four killed and the fifth
+  recorded as a legitimate value rather than contrived against — a threshold of 15 still clears
+  every route and still folds a token, so the claim is "no declared route folds", never "the
+  number is 20".
 - `security.ts` batch rule — the rate limiter counts REQUESTS and tRPC batching puts many
   operations in one, so the 10/min `auth` budget was 10 BATCHES/min. Measured: one request
   carrying 60 logins was accepted whole and counted once; at maxParamLength 5000 a single
@@ -1312,6 +1373,45 @@ the point, so read the failure rather than adding an exemption.
   behaves like `'profit'` — so a test named "holds for a fixed land price too" covered a third
   mode that does not exist. `pnpm --filter @apex/appraisal-engine lint` runs in CI before the
   golden tests.
+- **The schema walker is in one place, because the way it fails is silence**
+  (`apps/api/test/zod-shape.ts` + `zod-shape.test.ts`). `zod` was pinned below 4.6.6, where
+  GHSA-mrhx-c7xc-m3w5 — memory exhaustion validating oversized constrained collections — is a
+  denial of service against a server that parses every mutation's input with it, and the
+  advisory is why `pnpm audit --prod --audit-level high` failed CI for every open branch, before
+  a single test ran. The patch exists only at 4.x, so closing it was a major upgrade; MEASURED
+  rather than assumed, the API surface this product uses is narrow (string, number, object,
+  array, enum, boolean, literal, union, record, unknown — no `nativeEnum`, no `errorMap`, no
+  `required_error`, no `ZodError` handling, no `deepPartial`), and the whole upgrade came to two
+  `z.record` calls needing their key schema, one `z.partialRecord`, three `.prefault`s and the
+  walker below. Two of those are substantive and neither is churn. `zAssumptionOrigins` is
+  `partialRecord` now because zod 4 makes an enum-keyed `record` EXHAUSTIVE: the hand-written
+  `AssumptionOrigins` has always been a `Partial<Record<…>>` and the schema's own comment says
+  absence means unknown, so zod 3 inferred a full `Record` over a schema that never required the
+  keys — the upgrade surfaced a type the code was already working around. And `.default({})` on
+  an object whose fields carry their own defaults is NOT the same thing in zod 4: `.default()
+  short-circuits`, returning the literal value unparsed, so `{}` stays `{}`, the inner
+  `.default(200)` never runs and `org.auditLog` would have read `input.limit` as `undefined` —
+  `take: undefined`, which is not a cap but the largest table in this product. `.prefault({})` is
+  zod 4's name for the old meaning. Nothing drove those three procedures with the argument
+  OMITTED, which is the call the panels actually make, so `omitted-input-page.test.ts` does; its
+  own first version seeded 30 rows against a cap of 200 and the mutant survived it, with the
+  caveat written into the case, which is this repo's "reads as coverage" failure exactly.
+  THE WALKER is the part worth a module. Three load-bearing sweeps read zod's internals —
+  `isolation-sweep` (every procedure refuses another firm's ids, and its own audit of every
+  id-shaped field the router accepts), `lost-update-sweep` and `deal-details` — and zod 4
+  renamed every name they used: `_def.typeName === 'ZodObject'` is `_def.type === 'object'`,
+  `_def.shape()` is an object, `ZodEffects`/`_def.schema` is a `pipe`/`_def.in`, a refinement no
+  longer wraps at all, and an array's element moved off `_def.type`, which now holds the KIND.
+  That last one is the reason for the file: a walker still reading `def.type` for an element gets
+  the string `'array'`, which has no `_def`, so it does not throw — it stops descending, and a
+  sweep that stops descending reports that it found nothing wrong. The floors those sweeps
+  already keep (>400 calls swept, >40 procedures naming a row) are what catch total vacuity;
+  this keeps the knowledge they measure in one place rather than four, and has its own planted
+  schemas for the two cases a floor cannot see — a node kind no sweep's fixtures contain, and a
+  wrapper nested in another (`z.string().default('x').optional()`, which one unwrap stops short
+  of). Three mutants recorded: the element read from `_def.type` (killed by the id-field audit,
+  which loses an id nested in an array), `prefault` dropped from the wrapper set, and
+  `.prefault({})` put back to `.default({})` (killed only once the fixture seeded past the cap).
 - `nullable-figure-sweep` (same directory) — a figure the engine types `number | null`
   is never `??`-defaulted to a number by any consumer. The null IS the engine's answer
   (`rocAtAsking` is null when nobody named an asking price; `projIrr` when the cashflows

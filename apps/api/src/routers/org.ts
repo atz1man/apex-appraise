@@ -18,7 +18,7 @@ import { trialEndFrom } from '../trial.js';
 import { captureError } from '../errors.js';
 import { adminProcedure, authedProcedure, internalProcedure, publicProcedure, requiresFeature, router } from '../trpc.js';
 import { assertCanAddMember, featuresFor, usageFor } from '../entitlements.js';
-import { sealFor } from '../sealed-fields.js';
+import { openFor, sealFor } from '../sealed-fields.js';
 import { signDownloadToken } from '../download-token.js';
 import { OutboundUrlError, assertPublicHttpsUrl } from '../outbound.js';
 import { TILE_ATTRIBUTION } from '../tiles.js';
@@ -837,7 +837,7 @@ export const orgRouter = router({
    * analyst has no way to act on either.
    */
   errors: adminProcedure
-    .input(z.object({ limit: z.number().int().min(1).max(200).default(50) }).default({}))
+    .input(z.object({ limit: z.number().int().min(1).max(200).default(50) }).prefault({}))
     .query(async ({ ctx, input }) => {
       const rows = await ctx.prisma.errorEvent.findMany({
         where: { OR: [{ orgId: ctx.principal.orgId }, { orgId: null }] },
@@ -1020,7 +1020,7 @@ export const orgRouter = router({
 
   /** Recent deliveries, so a failing integration can be diagnosed without us. */
   webhookDeliveries: adminProcedure
-    .input(z.object({ limit: z.number().int().min(1).max(100).default(25) }).default({}))
+    .input(z.object({ limit: z.number().int().min(1).max(100).default(25) }).prefault({}))
     .query(({ ctx, input }) =>
       ctx.prisma.webhookDelivery.findMany({
         where: { orgId: ctx.principal.orgId },
@@ -1128,6 +1128,45 @@ export const orgRouter = router({
         });
       }
       /**
+       * Does this save change the three things a sign-in actually depends on?
+       *
+       * `lastLoginAt` is the whole proof this procedure rests on, and it is a
+       * fact about a CONFIGURATION, not about a workspace: a sign-in succeeded
+       * through that issuer, with that client id, using that secret. Change any
+       * of the three and the stamp describes credentials that are no longer
+       * stored. Measured on the committed code: an enforced connection whose
+       * issuer was swapped to a different provider and whose client id was
+       * replaced with a typo kept `enforced: true` AND kept a `lastLoginAt` of
+       * the month before — so the settings panel read "last sign-in 4 November"
+       * beside credentials nobody had ever signed in through, on the one screen
+       * a locked-out firm would look at. That is the same defect as a panel
+       * reporting an analysis it never performed, in the one place where the
+       * consequence is that nobody can get in.
+       *
+       * Domains and the default role are deliberately NOT in this list. Neither
+       * can stop a handshake — they decide who is sent to the provider and what
+       * they become once they arrive — so an edit to either leaves the proof
+       * standing, which is what keeps the "unrelated edit" case below working.
+       *
+       * The secret is compared OPENED rather than sealed: `seal` is nonced, so
+       * two seals of one value differ and comparing ciphertext would call every
+       * re-paste a change. A stored secret this server cannot open counts as
+       * changed — the conservative direction, since a credential we cannot read
+       * is a credential we cannot claim is proven.
+       */
+      const sameStoredSecret = (candidate: string) => {
+        try {
+          return openFor('ssoConnection', 'clientSecret', ctx.principal.orgId, existing!.clientSecret) === candidate;
+        } catch {
+          return false;
+        }
+      };
+      const credentialsChanged =
+        !!existing &&
+        (existing.issuer.replace(/\/$/, '') !== input.issuer.replace(/\/$/, '') ||
+          existing.clientId !== input.clientId ||
+          (!!input.clientSecret && !sameStoredSecret(input.clientSecret)));
+      /**
        * Enforcement cannot be switched on until the connection has been PROVEN
        * to work, which means somebody has signed in through it at least once.
        *
@@ -1149,30 +1188,65 @@ export const orgRouter = router({
        * the door still refuses every password once locked. You just cannot lock
        * it until it has been opened once with the new key.
        *
-       * Only the TRANSITION is guarded. A connection already enforced keeps its
-       * setting through an unrelated edit — refusing a domain change because of
-       * a condition the firm is already living in helps nobody.
+       * A connection already enforced keeps its setting through an UNRELATED
+       * edit — refusing a domain change because of a condition the firm is
+       * already living in helps nobody.
        *
-       * This is PREVENTION, and it was never going to be the whole answer. Three
-       * causes it cannot touch, because each happens after the save: the issuer
-       * or client id is edited on an already-enforced connection; the signing
-       * certificate expires; the provider is simply down. No precondition can
-       * help with any of them — an IdP that worked this morning passes every
-       * check there is, and an issuer edit is indistinguishable from a
-       * legitimate migration to a new provider.
+       * But a CREDENTIAL edit is not unrelated, and treating it as one is how
+       * the guard was escaped: the proof is read off the stored row, and the
+       * stored row's proof was earned by credentials this save is replacing. So
+       * the question both guards below ask is not "has this workspace ever
+       * signed in" but "has the configuration THIS SAVE LEAVES BEHIND ever
+       * signed in", which is what `lastLoginAt`'s own comment has always
+       * claimed it meant.
        *
-       * The RECOVERY path is below: enforcing mints single-use break-glass
+       * Two shapes, because they need two different sentences:
+       *
+       *   - Enforcing NOW on credentials this save is changing: there is no
+       *     proof of them yet and the old one does not transfer. Save them
+       *     unenforced, sign in, then enforce. Same door as before, one step
+       *     further along.
+       *   - Changing credentials on a connection already enforced: this is the
+       *     case `a9cbb50` could not reach and the case the recovery codes were
+       *     written for. Enforcement must come down first, which is an audited
+       *     act an admin takes deliberately, rather than a typo that silently
+       *     leaves the firm locked to a provider that has never answered.
+       *
+       * The migration path is therefore: stand enforcement down, save the new
+       * provider, sign in through it once, enforce again. Every step already
+       * existed and is already audited, and the unused break-glass codes are
+       * kept across it by the mint below, so the printed sheet in the drawer
+       * stays good. The cost is a window in which passwords work again — which
+       * is the firm's own decision, taken knowingly, and strictly less than the
+       * cost of discovering by a failed sign-in that the only way in is gone.
+       *
+       * STILL NOT PREVENTED, and no precondition can be: the signing
+       * certificate expiring, and the provider simply being down. An IdP that
+       * worked this morning passes every check there is. That is what the
+       * RECOVERY path below is for — enforcing mints single-use break-glass
        * codes, and `auth.recoveryLogin` spends one to sign an admin in without
        * the identity provider. `auth/sso-recovery.ts` says why that shape and
-       * not another. The answer is no longer the platform operator editing this
-       * column by hand.
+       * not another.
        */
-      if (input.enforced && !existing?.enforced && !existing?.lastLoginAt) {
+      if (input.enforced && existing?.enforced && credentialsChanged) {
         throw new TRPCError({
           code: 'PRECONDITION_FAILED',
           message:
-            'Sign in with single sign-on once before enforcing it. Until a sign-in has succeeded, ' +
-            'enforcing would refuse every password in this workspace with no way back in.',
+            'Turn off "require single sign-on" before changing the issuer, client id or client secret. ' +
+            'No sign-in has proven the new details, so saving them while enforcement is on would lock ' +
+            'this workspace to a provider that may never answer. Save them unenforced, sign in once, ' +
+            'then require it again — your break-glass codes are kept.',
+        });
+      }
+      if (input.enforced && !existing?.enforced && !(existing?.lastLoginAt && !credentialsChanged)) {
+        throw new TRPCError({
+          code: 'PRECONDITION_FAILED',
+          message: credentialsChanged
+            ? 'These sign-on details have not been proven yet. Save them without requiring single sign-on, ' +
+              'sign in once to check they work, then require it. Enforcing now would refuse every password ' +
+              'in this workspace with no way back in.'
+            : 'Sign in with single sign-on once before enforcing it. Until a sign-in has succeeded, ' +
+              'enforcing would refuse every password in this workspace with no way back in.',
         });
       }
       const data = {
@@ -1184,6 +1258,21 @@ export const orgRouter = router({
         ...(input.clientSecret
           ? { clientSecret: sealFor('ssoConnection', 'clientSecret', ctx.principal.orgId, input.clientSecret) }
           : {}),
+        /**
+         * The proof goes with the credentials it was earned by.
+         *
+         * Keeping it is what let the panel print "last sign-in 4 November"
+         * beside an issuer saved in December, and what would let a later save
+         * enforce on the strength of a sign-in through a provider this
+         * workspace no longer points at. Clearing it is not losing
+         * information — the information was already false — and the panel
+         * reads the absence correctly, because it is the same absence a
+         * never-tested connection has.
+         *
+         * Only reachable with enforcement off: the guard above refuses this
+         * combination while the door is locked.
+         */
+        ...(credentialsChanged ? { lastLoginAt: null } : {}),
       };
       const saved = await ctx.prisma.ssoConnection.upsert({
         where: { orgId: ctx.principal.orgId },
@@ -1301,7 +1390,7 @@ export const orgRouter = router({
    * newest first. Admin-only; feeds the Settings audit-log panel.
    */
   auditLog: adminProcedure
-    .input(z.object({ limit: z.number().int().min(1).max(500).default(200) }).default({}))
+    .input(z.object({ limit: z.number().int().min(1).max(500).default(200) }).prefault({}))
     .query(async ({ ctx, input }) => {
       const events = await ctx.prisma.activityEvent.findMany({
         where: { orgId: ctx.principal.orgId },
