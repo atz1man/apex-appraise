@@ -5,6 +5,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import { seedDemo } from '../src/demo-seed.js';
+import { demoLoginsPublished } from '../src/demo-mode.js';
 
 const prisma = new PrismaClient();
 
@@ -38,7 +39,9 @@ async function main() {
    * the mechanism: forgetting the flag costs a demo its sample deals, while the
    * old default cost a live system three known passwords.
    */
-  if (process.env.NODE_ENV === 'production' && process.env.SEED_DEMO !== '1') {
+  // the same condition auth.demoAccounts answers with, so the accounts and the
+  // offer of them cannot drift apart (src/demo-mode.ts says why)
+  if (!demoLoginsPublished()) {
     console.log(
       '[seed] NODE_ENV=production and SEED_DEMO is not 1 — not seeding demo data. ' +
         'Register the first workspace through the app. Set SEED_DEMO=1 only for a demo instance.',
