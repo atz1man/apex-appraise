@@ -12,7 +12,8 @@
     "./regions": "./src/regions.ts",
     "./uk-regions": "./src/uk-regions.ts",
     "./integrations": "./src/integrations.ts",
-    "./assumption-origins": "./src/assumption-origins.ts"
+    "./assumption-origins": "./src/assumption-origins.ts",
+    "./investor-share": "./src/investor-share.ts"
   },
   "dependencies": {
     "zod": "^4.6.6",

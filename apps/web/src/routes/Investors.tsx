@@ -5,6 +5,7 @@ import { trpc } from '../lib/trpc';
 import { fM } from '../lib/format';
 import { useToast } from '../components/Toast';
 import { Avatar, Button, Drawer, EmptyState, Panel, SkeletonRows, StatCard, StatusChip, Td, Th, TopBar } from '../components/ui';
+import { allocation, remainingShare } from '@apex/types/investor-share';
 
 /**
  * The investor register — who has money in what, as the firm records it.
@@ -54,6 +55,17 @@ export default function Investors() {
   const record = trpc.investors.record.useQuery(selected ?? '', { enabled: !!selected && !isNew });
   const position = trpc.investors.get.useQuery(selected ?? '', { enabled: !!selected && !isNew });
   const rec = record.data;
+  /**
+   * What this investor may hold: what the OTHERS leave of the one base. For a new
+   * one that is the unallocated remainder; for an edit it adds their own share
+   * back, because an investor is not competing with themselves — without that,
+   * editing a name on a fully-allocated base would read as 0% room and grey the
+   * Save on a form that is changing nothing about the share.
+   */
+  const shareRoom = (() => {
+    const others = (rows ?? []).filter((r) => isNew || r.id !== rec?.id).map((r) => r.sharePct);
+    return allocation(others).unallocatedPct;
+  })();
 
   const refresh = (id?: string) => {
     void utils.investors.list.invalidate();
@@ -155,7 +167,9 @@ export default function Investors() {
   };
   const openCreate = () => {
     setSelected('new');
-    setDetails({ name: '', contactFirst: '', sharePct: 100 });
+    // what is left, not 100 — the server's own default, so the field opens on a
+    // value it will accept rather than on one it must refuse
+    setDetails({ name: '', contactFirst: '', sharePct: remainingShare((rows ?? []).map((r) => r.sharePct)) });
   };
   const openEdit = () => {
     if (!rec) return;
@@ -223,7 +237,38 @@ export default function Investors() {
           </p>
         </div>
 
-        <Panel level={2} title="Register" right={<StatusChip status={rows?.length ? 'green' : 'neutral'} label={`${rows?.length ?? 0} investors`} />}>
+        <Panel
+          level={2}
+          title="Register"
+          /**
+           * The LP base, stated. Each share was validated 0..100 on its own and
+           * nothing added the column up, so a workspace could hand out 173% of a
+           * pool with every row reading plausibly (investor-share.ts measured the
+           * demo). Over-allocation is refused at the write now; UNDER-allocation is
+           * a real state during a raise and is shown rather than refused, because a
+           * fifth of every pooled figure belonging to nobody is a fact the firm
+           * should read here instead of hearing from an LP.
+           */
+          right={
+            rows?.length
+              ? (() => {
+                  const a = allocation(rows.map((r) => r.sharePct));
+                  return (
+                    <StatusChip
+                      status={a.overAllocated ? 'red' : a.unallocatedPct > 0 ? 'amber' : 'green'}
+                      label={
+                        a.overAllocated
+                          ? `${rows.length} investors · ${a.allocatedPct}% of the LP base — over-allocated`
+                          : a.unallocatedPct > 0
+                            ? `${rows.length} investors · ${a.unallocatedPct}% unallocated`
+                            : `${rows.length} investors · LP base fully allocated`
+                      }
+                    />
+                  );
+                })()
+              : <StatusChip status="neutral" label="0 investors" />
+          }
+        >
           {isLoading ? (
             <SkeletonRows rows={3} />
           ) : !rows?.length ? (
@@ -306,14 +351,26 @@ export default function Investors() {
                 <input className="w-full" aria-label="Contact first name" value={details.contactFirst} onChange={(e) => setDetails({ ...details, contactFirst: e.target.value })} placeholder="Lena" />
               </Field>
               <Field label="Share of the LP base (%)">
-                <input type="number" min={0} max={100} step={0.1} className="w-full fig" aria-label="Share of the LP base" value={details.sharePct} onChange={(e) => setDetails({ ...details, sharePct: Number(e.target.value) })} />
+                <input type="number" min={0} max={shareRoom} step={0.1} className="w-full fig" aria-label="Share of the LP base" value={details.sharePct} onChange={(e) => setDetails({ ...details, sharePct: Number(e.target.value) })} />
               </Field>
             </div>
             <div className="text-[11px] text-ink-3">
               Every pooled figure — committed, called, distributed, each statement line — is scaled by this share before the investor sees it.
             </div>
+            {/*
+              The ROOM, stated before anything is typed. The field was bounded at
+              100 absolutely, which is not the limit: the shares are shares of one
+              base, so what this investor may hold is what the OTHERS leave. A form
+              that accepts a figure the server must refuse is the opposite of
+              `write-controls`' rule — say no before the press, with the reason.
+            */}
+            <div className="text-[11px] text-ink-3" data-testid="share-room">
+              {shareRoom <= 0
+                ? 'The LP base is fully allocated. Reduce another investor’s share to make room.'
+                : `${shareRoom}% of the LP base is unallocated${isNew ? '' : ', including this investor’s own share'}.`}
+            </div>
             <div className="flex gap-2.5">
-              <Button writes type="submit" className="flex-1" loading={busy} disabled={details.name.trim().length < 2 || details.sharePct < 0 || details.sharePct > 100}>
+              <Button writes type="submit" className="flex-1" loading={busy} disabled={details.name.trim().length < 2 || details.sharePct < 0 || details.sharePct > shareRoom}>
                 {isNew ? 'Add to register' : 'Save'}
               </Button>
               <Button variant="secondary" type="button" onClick={() => (isNew ? close() : setDetails(null))}>Cancel</Button>

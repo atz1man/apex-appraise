@@ -1,3 +1,4 @@
+import superjson from 'superjson';
 import { expect, test, type Page } from '@playwright/test';
 
 /**
@@ -22,16 +23,65 @@ const signIn = async (page: Page) => {
 
 const NAME = `Playwright Capital LP ${Date.now().toString(36)}`;
 
-test('an investor added here can be invited under Portal access, and is removed cleanly', async ({ page }) => {
+/**
+ * This spec needs ROOM in the LP base, because the shares are shares of one base
+ * and the demo's add to exactly 100 (@apex/types/investor-share). Its claim is the
+ * scaling — a £1,000,000 holding reading £250k at 25% — so the 25 is load-bearing
+ * and cannot become whatever is left.
+ *
+ * It takes the room from the SPONSOR, which is what a firm would do, and exercises
+ * the reduction path at the same time — the half a guard like this breaks. The
+ * restore is in `afterEach`, never at the end of the body: two workers share one
+ * seeded workspace, and the run that leaks is by definition the run that FAILED,
+ * which is the one where trailing statements never execute. Nothing else reads the
+ * sponsor's share (the second test in this file reads Meridian's), so the window
+ * this opens is narrow as well as closed.
+ */
+const SPONSOR = 'Brookfield Developments';
+const SPONSOR_SHARE = 27;
+const ROOM = 25;
+
+const setSponsorShare = async (page: Page, request: import('@playwright/test').APIRequestContext, sharePct: number) => {
+  const token = await page.evaluate(() => localStorage.getItem('apex_token'));
+  if (!token) return;
+  const list = await request.get('/trpc/investors.list', { headers: { authorization: `Bearer ${token}` } });
+  if (list.status() !== 200) return;
+  const rows = superjson.deserialize<Array<{ id: string; name: string; sharePct: number }>>((await list.json()).result.data);
+  const sponsor = rows.find((r) => r.name === SPONSOR);
+  if (!sponsor || sponsor.sharePct === sharePct) return;
+  await request.post('/trpc/investors.update', {
+    headers: { authorization: `Bearer ${token}` },
+    data: superjson.serialize({ id: sponsor.id, patch: { sharePct } }),
+  });
+};
+
+test.afterEach(async ({ page, request }) => {
+  await setSponsorShare(page, request, SPONSOR_SHARE);
+});
+
+test('an investor added here can be invited under Portal access, and is removed cleanly', async ({ page, request }) => {
   await signIn(page);
   await page.goto('/investors');
   await expect(page.getByRole('heading', { name: 'Investors' })).toBeVisible();
 
+  // the base is full, so the form offers no room and says so rather than taking a
+  // figure the server would refuse
+  await page.getByRole('button', { name: 'Add investor' }).click();
+  await expect(page.getByTestId('share-room')).toContainText('fully allocated');
+  await expect(page.getByRole('button', { name: 'Add to register' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  // make room the way a firm would, from the sponsor's own co-investment
+  await setSponsorShare(page, request, SPONSOR_SHARE - ROOM);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Investors' })).toBeVisible();
+
   // create
   await page.getByRole('button', { name: 'Add investor' }).click();
+  await expect(page.getByTestId('share-room')).toContainText(`${ROOM}% of the LP base is unallocated`);
   await page.getByLabel('Investor name').fill(NAME);
   await page.getByLabel('Contact first name').fill('Pat');
-  await page.getByLabel('Share of the LP base').fill('25');
+  await page.getByLabel('Share of the LP base').fill(String(ROOM));
   await page.getByRole('button', { name: 'Add to register' }).click();
   await expect(page.getByText(`${NAME} added to the register`)).toBeVisible();
 

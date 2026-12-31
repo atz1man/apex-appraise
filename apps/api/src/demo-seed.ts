@@ -541,7 +541,13 @@ export async function seedDemo(prisma: PrismaClient): Promise<string> {
 
   // ---- Investors (Investor Portal prototype) ----
   const investorRows: Array<[string, string, string, number]> = [
-    ['Brookfield Developments', 'BF', 'Arthur', 100],
+    // The shares are shares of ONE base and add to exactly 100
+    // (@apex/types/investor-share). They were 100 + 55 + 18 = 173%, so each LP
+    // was told their share of a pool three of them between them over-claimed —
+    // on Harbour Reach, £8,131,000 of a £4,700,000 commitment. The sponsor's own
+    // co-investment takes the remainder; Meridian is unchanged at 55% because
+    // investor@demo.co.uk reads that portal.
+    ['Brookfield Developments', 'BF', 'Arthur', 27],
     ['Meridian Capital LP', 'MC', 'Lena', 55],
     ['Private — S. Okonkwo', 'SO', 'Sade', 18],
   ];

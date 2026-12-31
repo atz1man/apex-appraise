@@ -760,6 +760,75 @@ the point, so read the failure rather than adding an exemption.
   DNS rebinding without changing Host, TLS SNI or certificate verification. DNS
   failure at connection time fails closed. `outbound-connection.test.ts` drives a
   public preflight followed by private socket resolution through real fetch.
+- **The LP shares of one workspace are shares of ONE BASE, so they add up**
+  (`@apex/types/investor-share` + `investor-share.test.ts` + a rule in `seed-depth.test.ts`).
+  `holding-share.test.ts` made `sharePct` THE one figure — on the investor, nowhere else,
+  scaling every pooled amount before the LP reads it. What it left unanswered is whether the SET
+  of them is coherent, and nothing answered it: `create` and `update` validated each share
+  `0..100` on its own, and the column default is 100, so the SECOND investor added to a workspace
+  over-allocated the base the moment it was created. MEASURED through the real seed on 31
+  December: 100 + 55 + 18 = **173%**, and because every investor holds the same holdings on the
+  100% basis, Harbour Reach's pool of £4,700,000 was handed out as £4,700,000 + £2,585,000 +
+  £846,000 = **£8,131,000** — £3,431,000 of commitments that do not exist, on the one workspace a
+  prospect can try, with `investor@demo.co.uk` reading one of those portals. The firm's own
+  register scales the same way and had nothing that added the column up, so NEITHER SIDE could
+  see it. This is `reconciliation.ts`'s rule — a share is only a share if the shares add up — one
+  surface over and on somebody's money rather than on a weighting.
+  TWO SIDES, and collapsing them is how this gets fixed wrongly. OVER 100% IS IMPOSSIBLE, not
+  unwise: the field means "of the LP base", so a total above it cannot be true of anything,
+  whatever a firm intends — refused at the write. UNDER 100% IS A REAL STATE and must not be
+  refused: a fund mid-raise has capital nobody has subscribed for, and a firm recording its first
+  LP at 30% is describing that accurately, so it is SHOWN rather than refused, because a fifth of
+  every pooled figure belonging to nobody is a fact the firm should read on the register instead
+  of hearing from an LP. ONLY THE INCREASE IS GUARDED, for the reason the SSO entry gives about
+  editing an already-enforced connection: a workspace already over its base would otherwise have
+  nothing editable until the total came down, and the way down is one lowering at a time — so a
+  write that REDUCES the total is always allowed even while it is still over, and an
+  over-allocated workspace can always be repaired and never made worse. The create default is the
+  REMAINING share rather than 100, which is correct for the first investor and for every one
+  after; the trap was that both read the same literal.
+  It lives in `@apex/types` as its own ENTRY POINT because the server needs it for the guard and
+  the register needs it for the chip, and two copies of "do these add up" is `trpc.ts`'s complaint
+  about a rule written in several places. `check:bundle` confirms the entry point keeps zod out —
+  324K initial closure, unchanged, which is the documented reason `regions` and `asset-classes`
+  are separate modules too.
+  SEVEN MUTANTS, seven killed, but ONE SURVIVED FIRST and the correction is the part worth
+  keeping. `round1` was justified in a comment asserting that "55 + 18 + 27 is 99.99999999999999",
+  which is simply FALSE — it is exact, as is every obvious triple, so the float case asserted
+  nothing and making the rounding an identity passed all ten tests. Searched rather than guessed,
+  over 300,000 one-decimal splits: `[33.3, 49.2, 13.4, 3.7, 0.4]` sums to 100.00000000000001 and
+  `[73.6, 22.8, 3.6]` to 99.99999999999999. The first is the one with teeth and it is not
+  cosmetic — unrounded, a base that is EXACTLY FULL reads as over-allocated, so the register shows
+  a red chip and the guard refuses a write the firm is entitled to make. Both the comment and the
+  case carry the measured values now, and each asserts its own premise (`.not.toBe(100)`) so a
+  future edit cannot quietly make them exact again. Inventing a plausible numeric justification
+  is this session's instrument lesson in its cheapest form, met for the second time today.
+  Driven in a real browser against the real server, all four states: 173% red on the unfixed data,
+  20% unallocated amber after a legitimate reduction, "LP base fully allocated" green after the
+  seed fix, and the refusal naming the arithmetic ("This would total 135%; 55% is unallocated").
+  The reduction being ALLOWED is the half a guard like this usually breaks, and it is proven end
+  to end rather than only in the module.
+  WHAT CI CAUGHT, and it was the better half of the fix rather than a patched test. The guard
+  refused `investors.create` from `e2e/investor-register.spec.ts`, which fills "Share of the LP
+  base" with 25 against a demo base now summing to exactly 100. The guard was right and the
+  spec's premise was stale — but the FORM was wrong in a way the API test could not see: the
+  field was bounded `max={100}` and its Save disabled above 100, which is not the limit, because
+  the shares are shares of one base and what this investor may hold is what the OTHERS leave. A
+  form that accepts a figure the server must refuse is the opposite of `write-controls`' own rule
+  — say no BEFORE the press, with the reason. `shareRoom` bounds the field, the create defaults
+  to it rather than to 100 (matching the server), and the form states the room or says the base
+  is full and to reduce another share first. An EDIT adds the investor's own share back, since an
+  investor does not compete with themselves: without that, renaming an LP on a full base would
+  read as 0% room and grey a Save that changes nothing about the share. The spec makes its own
+  room from the SPONSOR's co-investment, which is what a firm would do and exercises the
+  reduction path at the same time, and restores it in `afterEach` — never at the end of the body,
+  for this repo's recorded reason that two workers share one seeded workspace and the run that
+  leaks is by definition the run that FAILED. Verified after the run: 27 + 55 + 18 = 100 again.
+  The two PDF specs still fail in this container for the environment (`reports.ts` launches its
+  own Chromium), which CI's own result on the previous head confirms — it named only
+  `investor-register`. NOT reached, and said rather than implied: whether a
+  share is the RIGHT share. That they add to one base is arithmetic; that 55% is what Meridian
+  actually subscribed for is the LPA's question and the firm's.
 - **A credential this product hands to an OUTSIDER does not land in the fault log**
   (`errors.test.ts` + a guard in `raw-route-sweep.test.ts`). `errors.ts` redacts the message
   and the stack, and `normalisePath` folds id-shaped path segments — its own comment names
