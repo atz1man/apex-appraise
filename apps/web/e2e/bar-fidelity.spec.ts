@@ -105,12 +105,22 @@ const BARS = () => {
     const r = el.getBoundingClientRect();
     const tr = track.getBoundingClientRect();
     if (tr.width < 4) continue;
+    /**
+     * A percentage width resolves against the track's CONTENT box, so that is
+     * what the drawn fraction has to be measured against. Comparing it with the
+     * border box reports every bar in a PADDED track as misdrawn by exactly the
+     * padding — see the comment above on what that cost.
+     */
+    const cs2 = getComputedStyle(track);
+    const content =
+      track.clientWidth - (parseFloat(cs2.paddingLeft) || 0) - (parseFloat(cs2.paddingRight) || 0);
+    const basis = content > 4 ? content : tr.width;
     let card: Element = track;
     for (let i = 0; i < 5 && card.parentElement; i++) card = card.parentElement;
     out.push({
       declared: Number(m[1]),
-      drawn: Number(((r.width / tr.width) * 100).toFixed(1)),
-      trackW: Math.round(tr.width),
+      drawn: Number(((r.width / basis) * 100).toFixed(1)),
+      trackW: Math.round(basis),
       clips,
       text: ((card as HTMLElement).innerText || '').replace(/\n/g, ' | ').slice(0, 130),
     });
@@ -141,12 +151,23 @@ test('no bar is drawn at a width its own number contradicts', async ({ page }) =
   await page.setContent(`<div style="width:300px">
     <div style="overflow:hidden;height:5px"><div style="width:45%;height:100%;background:#000"></div></div>
     <div style="overflow:hidden;height:5px"><div style="width:300%;height:100%;background:#000"></div></div>
+    <div style="overflow:hidden;height:5px;padding:0 24px"><div style="width:70%;height:100%;background:#000"></div></div>
     <p>Sales comparison 300%</p>
   </div>`);
   const fixture = await page.evaluate(BARS);
-  expect(fixture, 'the probe cannot see a bar at all').toHaveLength(2);
+  expect(fixture, 'the probe cannot see a bar at all').toHaveLength(3);
   expect(misdrawn(fixture[0]!), 'an honest bar was reported as misdrawn').toBeNull();
   expect(misdrawn(fixture[1]!), 'the planted 300% bar was not reported').toContain('300%');
+  /**
+   * The third is the one this fixture was extended for: an honest fill inside a
+   * PADDED track. A percentage width resolves against the content box, so
+   * comparing it with the border box reports it as short by exactly the padding
+   * — measured on main, where this sweep failed naming eleven site-pack bars
+   * that are drawn correctly (55% read as 47.1% of a 237px track, 70% as 59.9%,
+   * 100% as 90.5% of a 507px one; each ratio constant within its own track,
+   * which is the signature of a fixed inset rather than of bad arithmetic).
+   */
+  expect(misdrawn(fixture[2]!), 'an honest bar in a padded track was reported as misdrawn').toBeNull();
 
   await signIn(page);
 

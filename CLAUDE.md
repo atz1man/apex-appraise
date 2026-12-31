@@ -1540,6 +1540,18 @@ the point, so read the failure rather than adding an exemption.
   fraction of its track — comparing the two is the point, since a declared 300% that draws at 300%
   inside a 121px track is the defect and either number alone misses it. Measured over the tree: 102
   bars, none misdrawn.
+  AND IT TURNED MAIN RED ON ITS FIRST RUN THERE, naming eleven site-pack bars that are drawn
+  correctly. A percentage width resolves against the track's CONTENT box and the probe compared it
+  with the BORDER box, so every fill in a padded track reads as short by exactly the padding: 55%
+  drawn at 47.1% of a 237px track, 70% at 59.9%, 100% at 90.5% of a 507px one — each ratio constant
+  within its own track, which is the signature of a fixed inset rather than of bad arithmetic. The
+  basis is the content box now, which is correct by definition however any one track is padded, and
+  the fixture carries a third bar — an honest 70% inside `padding: 0 24px` — so reverting the basis
+  fails naming it. NOT REPRODUCED LOCALLY, and said rather than glossed: `/deal/:id/sitepack` renders
+  no bars at all in this container, because its open-data panels need responses the sandbox cannot
+  fetch, and seeding `OpenDataCache` geocodes for all 28 deals did not bring them back. So the
+  mechanism is established from CI's own numbers and from the fixture, not from seeing the screen —
+  the arithmetic is unambiguous, but the site pack itself is CI's to confirm.
   THE INSTRUMENT HAD TO BE FIXED TWICE BEFORE IT COULD BE BELIEVED, which is cycle 7's lesson met
   again in the same week. A 400ms settle after the skeletons clear reported `/benchmarking` as
   having NO bars; it has three. A walk that sees nothing passes silently, so the wait is 1500ms and
