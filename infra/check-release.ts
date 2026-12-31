@@ -4,6 +4,7 @@ import { isPublicAddress } from '../apps/api/src/outbound.js';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENTITY, type LegalEntity } from '../apps/web/src/legal/entity.js';
+import { scanDatabaseForDemoCredentials } from '../apps/api/src/demo-credentials.js';
 
 /** Configuration checks only; delivery, restore drills and valuation acceptance need evidence. */
 export function releaseConfigurationIssues(env: Record<string, string | undefined>, entity: LegalEntity): string[] {
@@ -50,13 +51,27 @@ export function releaseConfigurationIssues(env: Record<string, string | undefine
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
-  const issues = releaseConfigurationIssues(process.env, ENTITY);
-  // Print names and requirements, never values, URLs containing credentials or transport errors.
-  if (issues.length) {
-    console.error('Customer release configuration is incomplete:');
-    for (const issue of issues) console.error(`- ${issue}`);
-    process.exitCode = 1;
-  } else {
-    console.log('Configuration checks passed. Complete the operational acceptance evidence in docs/SAAS-RELEASE.md before launch.');
-  }
+  /**
+   * An async IIFE, not top-level await. `infra/` has no ESM package manifest, so
+   * tsx transforms this file as CJS and a top-level await fails the whole command
+   * with "Top-level await is currently not supported with the cjs output format" —
+   * measured, by running `pnpm release:check` rather than by reading. The unit
+   * tests passed throughout, because vitest transforms it as ESM: a check whose
+   * only evidence is its own test is a check nobody has run.
+   */
+  void (async () => {
+    const issues = releaseConfigurationIssues(process.env, ENTITY);
+    if (process.env.DATABASE_URL) {
+      console.log('Checking the customer database for accounts that accept the published demo password (~32ms each)…');
+    }
+    issues.push(...(await scanDatabaseForDemoCredentials(process.env.DATABASE_URL)));
+    // Print names and requirements, never values, URLs containing credentials or transport errors.
+    if (issues.length) {
+      console.error('Customer release configuration is incomplete:');
+      for (const issue of issues) console.error(`- ${issue}`);
+      process.exitCode = 1;
+    } else {
+      console.log('Configuration checks passed. Complete the operational acceptance evidence in docs/SAAS-RELEASE.md before launch.');
+    }
+  })();
 }

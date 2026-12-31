@@ -807,6 +807,49 @@ the point, so read the failure rather than adding an exemption.
   gap — advancing `sessionsValidFrom` ends a session already in hand, and deleting the row refuses
   the password and the token together. This closes the ADVERTISEMENT; `docs/SAAS-RELEASE.md`'s
   customer-data acceptance item remains open and is the only thing that closes the accounts.
+- **The release check reads the DATABASE, not only the flags**
+  (`release-demo-credentials.test.ts` + `apps/api/src/demo-credentials.ts`). `release:check`
+  refused `SEED_DEMO`, `DEMO_MODE` and `RESET_TOKEN`, which is a statement about what a
+  deployment will CREATE from now on and says nothing about what is already there. So an
+  operator could clear every flag, run the one tool this product gives them for deciding whether
+  they are ready, read "Configuration checks passed", and still be serving six admin-capable
+  logins whose password is printed in a PUBLIC repository — the gap `docs/SAAS-RELEASE.md` has
+  carried in its own words all along ("Disabling seed flags does not remove existing demo
+  accounts"). A check asserting a protection it does not verify is worse than no check, because
+  the person reading it stops looking: `security-headers`' own argument about two files claiming
+  headers nothing enforced, turned on this repo's tooling. KEYED ON THE PASSWORD, NOT THE
+  ADDRESS, and that is the design rather than a detail. An address list goes stale the day the
+  seed gains a seventh login — `demo-seed.ts` already grew from three to six with nothing
+  noticing — it cannot see an account somebody set to `demo` BY HAND, and it cannot see a RENAMED
+  one, which is the likeliest shape of all: somebody told to "deal with the demo logins" who
+  renames `arthur@apexappraise.co.uk` to `ops@theirfirm.co.uk` has moved the problem, not removed
+  it, because the credential is what is published. Every account is examined, never a sample (a
+  sampled pass reports success for a question it never asked); scrypt is ~32ms each, MEASURED, so
+  it is seconds for a pre-launch workspace and minutes for a large one, and the CLI says so
+  rather than trading the claim for speed. The legacy sha256 form early seeds wrote is covered,
+  since `verifyPassword` accepts both and an old row is the one most likely to have been
+  forgotten. A connection failure is an ISSUE, not a pass — `load-failure.ts`'s conflation turned
+  on the tooling — and the transport error is never printed, because it carries the connection
+  string. FOUR mutants, three killed: keyed on the address (named by the renamed case), only the
+  first account reported, issues always empty. The FOURTH SURVIVED and is recorded rather than
+  contrived against — removing `if (!user.password) continue` passes all six tests, because
+  `verifyPassword` falls to its legacy branch and compares sha256('demo') with the empty string,
+  which is false anyway; the guard stays for the next hash format and nothing asserts it, and a
+  test written to make it look covered would read as coverage. TWO DEFECTS FOUND BY RUNNING THE
+  COMMAND rather than the test, both of which broke `pnpm release:check` outright while all six
+  tests stayed green, because vitest transforms as ESM and tsx transforms `infra/` as CJS: a
+  top-level `await` failed the whole command ("Top-level await is currently not supported with
+  the cjs output format"), so the CLI body is an async IIFE; and `await import('@prisma/client')`
+  from `infra/` resolved against a directory with no node_modules, since Prisma is apps/api's
+  dependency and not the root's — the same shape `agent-docs` found in the MCP README — so the
+  connect-and-scan lives in `apps/api/src` and `check-release.ts` delegates. A check whose only
+  evidence is its own test is a check nobody has run. Driven both ways through the real command:
+  six named with the remedy on a database holding them, and "Examined 11 account(s); none accept
+  the published demo password" once their passwords are changed. NOT closed by this, and said
+  rather than implied: nothing here DELETES anything. It makes the condition loud at the moment
+  an operator is checking readiness; removing or re-passwording the accounts is their action, and
+  `org.deleteWorkspace` is the erasure that already encodes the cascade, which is why no second
+  deletion path was invented.
 - **A credential this product hands to an OUTSIDER does not land in the fault log**
   (`errors.test.ts` + a guard in `raw-route-sweep.test.ts`). `errors.ts` redacts the message
   and the stack, and `normalisePath` folds id-shaped path segments — its own comment names
