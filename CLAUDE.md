@@ -789,10 +789,24 @@ the point, so read the failure rather than adding an exemption.
   reading `SEED_DEMO` inside `apps/api/src` for the first time made it a variable `fly.api.toml`
   neither sets nor documents, so the guard failed naming it — it is recorded there as deliberately
   absent now, beside `DEMO_MODE` and `RESET_TOKEN`, where the absence IS the guard. NOT fixed by
-  this, and said rather than implied: the rows themselves. A production database that holds them
-  still holds three accounts whose password is printed in this repository, and nothing here
-  deletes a user — this closes the ADVERTISEMENT, and `docs/SAAS-RELEASE.md`'s customer-data
-  acceptance item remains open.
+  this, and MEASURED rather than said in passing (`demo-account-access.test.ts`, the separate
+  question): the CREDENTIAL outlives the offer. With demo disabled exactly as production has it,
+  `auth.login` signs `arthur@apexappraise.co.uk` in on the password printed in this repository and
+  returns an ADMIN session that `principalFromAuthHeader` resolves for real; a token minted while
+  demo was on goes on resolving afterwards, bounded only by the 12-hour `expiresIn` that nothing
+  here shortens. SIX accounts share that password, not three — `demo-seed.ts` also gives it to
+  dana@, marcus@ and priya@ — so the page's list was a subset and hiding it does not even
+  enumerate the set. `auth.login` consults the lockout, SSO enforcement and the hash, and nothing
+  else; whether `demoLoginsPublished()` BELONGS in that path was measured rather than argued,
+  because the first draft of that comment asserted it did not and had no grounds — a planted
+  login-time refusal of the six addresses breaks nothing in the API suite but the three cases
+  characterising the gap (1595 of 1598 pass), so that mitigation is cheap and is available, though
+  not sufficient: the account remains, the address list is hardcoded and goes stale on the seventh
+  seeded login, and a door held shut by an environment variable opens when somebody sets it. The
+  two mechanisms that do reach the rows are asserted so the file names a way out rather than only a
+  gap — advancing `sessionsValidFrom` ends a session already in hand, and deleting the row refuses
+  the password and the token together. This closes the ADVERTISEMENT; `docs/SAAS-RELEASE.md`'s
+  customer-data acceptance item remains open and is the only thing that closes the accounts.
 - **A credential this product hands to an OUTSIDER does not land in the fault log**
   (`errors.test.ts` + a guard in `raw-route-sweep.test.ts`). `errors.ts` redacts the message
   and the stack, and `normalisePath` folds id-shaped path segments — its own comment names
