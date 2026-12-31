@@ -21,3 +21,31 @@
  */
 export const demoFallbacksAllowed = () =>
   process.env.NODE_ENV !== 'production' || process.env.DEMO_MODE === '1';
+
+/**
+ * Does this deployment PUBLISH the demo logins?
+ *
+ * A separate question from the one above, and it must not be answered by the
+ * same flag. `DEMO_MODE` licenses a fabricated FIGURE; this licenses three
+ * known passwords reachable from the internet, and the two are set
+ * independently — a demo instance brought up with `SEED_DEMO=1` and no
+ * `DEMO_MODE` has the accounts and would be refused its own sign-in.
+ *
+ * So the condition is the seed's own, verbatim: demo logins are published
+ * exactly where `prisma/seed.ts` is willing to create them, and that file calls
+ * this rather than restating it. A rule written in two places is one edit away
+ * from meaning different things in each (`trpc.ts` says it about permissions),
+ * and the two halves here are "who may have the accounts" and "who may be told
+ * about them" — the second being wider than the first is the whole defect this
+ * exists to close.
+ *
+ * NOT keyed on whether the rows EXIST. That was the previous rule, and the
+ * presence of a row is not a deployment's decision any more than the absence of
+ * a credential is consent: `docs/SAAS-RELEASE.md` records that "disabling seed
+ * flags does not remove existing demo accounts", so a production workspace
+ * restored from, migrated out of, or once seeded as a demo still holds them —
+ * and the sign-in page then advertised `arthur@apexappraise.co.uk` with its
+ * password in plain text, to every visitor, on the customer path.
+ */
+export const demoLoginsPublished = () =>
+  process.env.NODE_ENV !== 'production' || process.env.SEED_DEMO === '1';

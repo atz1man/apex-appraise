@@ -46,6 +46,17 @@
 #                    absence buys.
 #   RESET_TOKEN    — arms POST /admin/reset-demo, which wipes every workspace.
 #                    It belongs on a demo instance. Never set it here.
+#   SEED_DEMO      — publishes the three demo logins, whose password is `demo`
+#                    and is printed in this repository. It gates two things that
+#                    must agree: prisma/seed.ts CREATING those accounts, and
+#                    auth.demoAccounts OFFERING them on the sign-in page. The
+#                    offer used to key on whether the rows existed, which is not
+#                    a deployment's decision — docs/SAAS-RELEASE.md records that
+#                    "disabling seed flags does not remove existing demo
+#                    accounts", so a workspace restored from or once seeded as a
+#                    demo advertised arthur@apexappraise.co.uk, with its
+#                    password beside it, to every visitor. Its absence here is
+#                    what keeps the customer sign-in page quiet.
 #
 # CHROMIUM_PATH is set by the image (infra/api.Dockerfile), not as a secret.
 #

@@ -18,6 +18,7 @@ import { authedProcedure, publicProcedure, router } from '../trpc.js';
 import { AUDIT, recordAudit } from '../audit.js';
 import { authRequest, connectionForEmail, discover, exchangeCode, fetchJwks, resolveUser, verifyIdToken } from '../sso.js';
 import { openFor } from '../sealed-fields.js';
+import { demoLoginsPublished } from '../demo-mode.js';
 import { trialEndFrom } from '../trial.js';
 
 /** the accounts prisma/seed.ts creates for a demo instance, in the order the login page lists them */
@@ -319,6 +320,11 @@ export const authRouter = router({
    * offer itself would not.
    */
   demoAccounts: publicProcedure.query(async ({ ctx }) => {
+    // The deployment decides, not the data. A production workspace can hold
+    // these rows — restored, migrated, or seeded before it went live — and
+    // answering from their presence advertised three known passwords on the
+    // customer sign-in page. demo-mode.ts carries the reasoning.
+    if (!demoLoginsPublished()) return [];
     const found = await ctx.prisma.user.findMany({
       where: { email: { in: DEMO_ACCOUNTS.map((a) => a.email) } },
       select: { email: true },

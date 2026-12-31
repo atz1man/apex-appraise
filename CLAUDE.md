@@ -760,6 +760,39 @@ the point, so read the failure rather than adding an exemption.
   DNS rebinding without changing Host, TLS SNI or certificate verification. DNS
   failure at connection time fails closed. `outbound-connection.test.ts` drives a
   public preflight followed by private socket resolution through real fetch.
+- **A demo login is offered where the DEPLOYMENT published it, not where the row survives**
+  (`login-demo-accounts.test.ts`). `prisma/seed.ts` refuses to create the three demo accounts on
+  a production database unless asked out loud, because a live system once shipped with three
+  known passwords reachable from the internet. The login page undid half of that and was fixed:
+  it had listed all three under "password `demo`" on every deployment, and `auth.demoAccounts`
+  made the offer follow the ACCOUNTS. That is the half this entry corrects — the accounts are not
+  a deployment's decision. `docs/SAAS-RELEASE.md` carries it as an open customer item in its own
+  words: "Disabling seed flags does not remove existing demo accounts." So a production workspace
+  restored from a demo, migrated out of one, or seeded before it went live still holds the rows,
+  and the procedure answered from their presence. MEASURED on 31 December by driving the real
+  procedure with `NODE_ENV=production` and no `SEED_DEMO` against a workspace holding the seeded
+  rows: all three offered — `arthur@apexappraise.co.uk`, `investor@demo.co.uk`,
+  `buyer@demo.co.uk`. The page prints the password beside them, fills the fields on a click, and
+  signs in as `offered[0]` when Sign in is pressed with nothing typed, so one answer was the whole
+  of it. Same shape as `demo-mode.ts`'s own argument one step over: there the trigger was the
+  ABSENCE of a credential, "which is not consent", and here it is the PRESENCE of a row, which is
+  not consent either. `demoLoginsPublished()` is the gate and the condition is the SEED'S OWN,
+  with `prisma/seed.ts` now calling it rather than restating it — `trpc.ts`'s rule about a
+  permission written in several places, applied to the two halves "who may have the accounts" and
+  "who may be told about them", the second having been wider than the first. NOT keyed on
+  `DEMO_MODE`, which is a different decision (it licenses a fabricated FIGURE): a demo instance
+  brought up with `SEED_DEMO=1` and no `DEMO_MODE` holds the accounts and would have been refused
+  its own sign-in, which is the half a gate like this usually breaks, so a case pins it. The row
+  check STAYS — a demo instance must not offer an account it does not have. FOUR mutants, four
+  killed, each by the case that names it: the gate removed, the predicate keyed on `DEMO_MODE`,
+  the predicate forced true, and the row filter dropped. And `env-coverage` caught the author:
+  reading `SEED_DEMO` inside `apps/api/src` for the first time made it a variable `fly.api.toml`
+  neither sets nor documents, so the guard failed naming it — it is recorded there as deliberately
+  absent now, beside `DEMO_MODE` and `RESET_TOKEN`, where the absence IS the guard. NOT fixed by
+  this, and said rather than implied: the rows themselves. A production database that holds them
+  still holds three accounts whose password is printed in this repository, and nothing here
+  deletes a user — this closes the ADVERTISEMENT, and `docs/SAAS-RELEASE.md`'s customer-data
+  acceptance item remains open.
 - **A credential this product hands to an OUTSIDER does not land in the fault log**
   (`errors.test.ts` + a guard in `raw-route-sweep.test.ts`). `errors.ts` redacts the message
   and the stack, and `normalisePath` folds id-shaped path segments — its own comment names
