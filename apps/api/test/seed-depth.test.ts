@@ -1,6 +1,7 @@
 import { computeAppraisal, distanceMiles } from '@apex/appraisal-engine';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { seedDemo } from '../src/demo-seed.js';
+import { allocation } from '@apex/types/investor-share';
 import { appraisalRowToEngineInput } from '../src/mappers.js';
 import { prisma, resetDatabase } from './harness.js';
 
@@ -209,5 +210,39 @@ describe('demo seed depth', () => {
     expect(deals.length).toBeGreaterThanOrEqual(11);
     expect(new Set(deals.map((d) => d.stage)).size).toBeGreaterThanOrEqual(6);
     expect(deals.map((d) => d.name)).toContain('Northgate Trade & Industrial Park');
+  });
+});
+
+/**
+ * THE LP BASE ADDS UP. The shares are shares of ONE base and the guard on
+ * `investors.create`/`update` does not touch rows a seed writes directly, so the
+ * one workspace anyone can try needs its own case — the argument this file already
+ * makes about a demo full of shells, applied to a demo that does not add up.
+ *
+ * Measured before the fix: 100 + 55 + 18 = 173%, and since every investor holds the
+ * same holdings on the 100% basis, Harbour Reach's pool of £4,700,000 was handed out
+ * as £8,131,000. `investor@demo.co.uk` reads one of those portals.
+ */
+describe('the demo LP base', () => {
+  it('hands out exactly the pooled commitment, and no more', async () => {
+    const invs = await prisma.investor.findMany({ where: { orgId } });
+    expect(invs.length).toBeGreaterThan(1);
+    expect(allocation(invs.map((i) => i.sharePct))).toEqual({ allocatedPct: 100, unallocatedPct: 0, overAllocated: false });
+
+    // and the money, measured the way the defect was found: per deal, the sum of
+    // what every LP is told against the pooled figure they are shares of
+    const deals = await prisma.deal.findMany({
+      where: { orgId, holdings: { some: {} } },
+      include: { holdings: { include: { investor: true } } },
+      orderBy: { id: 'asc' },
+    });
+    expect(deals.length).toBeGreaterThan(0);
+    for (const d of deals) {
+      for (const field of ['committed', 'called', 'distributed'] as const) {
+        const pool = Number(d.holdings[0][field]);
+        const told = d.holdings.reduce((a, h) => a + Number(h[field]) * (h.investor.sharePct / 100), 0);
+        expect({ deal: d.name, field, told: Math.round(told) }).toEqual({ deal: d.name, field, told: pool });
+      }
+    }
   });
 });

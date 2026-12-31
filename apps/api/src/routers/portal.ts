@@ -11,6 +11,7 @@ import { initialsOf } from '../names.js';
 import { APP_URL, portalInviteEmail, sendMail } from '../email.js';
 import { recordAudit } from '../audit.js';
 import { assertOwned } from '../auth/owned.js';
+import { allocation, remainingShare, shareDecision } from '@apex/types/investor-share';
 import { demoFallbacksAllowed } from '../demo-mode.js';
 import { intentFor, intentSucceeded, settlePayment } from '../payments.js';
 
@@ -329,18 +330,32 @@ export const investorsRouter = router({
       z.object({
         name: z.string().trim().min(2).max(120),
         contactFirst: z.string().trim().max(60).default(''),
-        /** of the LP base — every pooled figure is scaled by this before the LP sees it */
-        sharePct: z.number().min(0).max(100).default(100),
+        /** of the LP base — every pooled figure is scaled by this before the LP
+         *  sees it, and the shares of one workspace add up (investor-share.ts).
+         *  Omitted, it is the share nobody holds yet rather than 100: the second
+         *  investor added took that default and over-allocated the base at once. */
+        sharePct: z.number().min(0).max(100).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      const others = (await ctx.prisma.investor.findMany({
+        where: { orgId: ctx.principal.orgId }, select: { sharePct: true },
+      })).map((i) => i.sharePct);
+      const sharePct = input.sharePct ?? remainingShare(others);
+      const decision = shareDecision(others, sharePct);
+      if (!decision.allowed) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: `The LP shares of a workspace are shares of one base and cannot exceed 100%. This would total ${decision.wouldTotalPct}%; ${decision.roomPct}% is unallocated.`,
+        });
+      }
       const row = await ctx.prisma.investor.create({
         data: {
           orgId: ctx.principal.orgId,
           name: input.name,
           initials: initialsOf(input.name),
           contactFirst: input.contactFirst,
-          sharePct: input.sharePct,
+          sharePct,
         },
       });
       await recordAudit(ctx.prisma, {
@@ -363,6 +378,21 @@ export const investorsRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const existing = await assertOwned(ctx.prisma.investor, input.id, ctx.principal.orgId);
+      if (input.patch.sharePct !== undefined) {
+        const others = (await ctx.prisma.investor.findMany({
+          where: { orgId: ctx.principal.orgId, id: { not: existing.id } }, select: { sharePct: true },
+        })).map((i) => i.sharePct);
+        // `current` is what this investor holds now, so a REDUCTION is allowed
+        // even while the base is still over-allocated — the way back is one
+        // lowering at a time, and refusing those would trap the workspace.
+        const decision = shareDecision(others, input.patch.sharePct, (existing as { sharePct: number }).sharePct);
+        if (!decision.allowed) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: `The LP shares of a workspace are shares of one base and cannot exceed 100%. This would total ${decision.wouldTotalPct}%; ${decision.roomPct}% is unallocated.`,
+          });
+        }
+      }
       const data: Record<string, unknown> = { ...input.patch };
       // the initials follow the name; they are derived, never held
       if (input.patch.name !== undefined) data.initials = initialsOf(input.patch.name);

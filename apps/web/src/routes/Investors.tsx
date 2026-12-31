@@ -5,6 +5,7 @@ import { trpc } from '../lib/trpc';
 import { fM } from '../lib/format';
 import { useToast } from '../components/Toast';
 import { Avatar, Button, Drawer, EmptyState, Panel, SkeletonRows, StatCard, StatusChip, Td, Th, TopBar } from '../components/ui';
+import { allocation } from '@apex/types/investor-share';
 
 /**
  * The investor register — who has money in what, as the firm records it.
@@ -223,7 +224,38 @@ export default function Investors() {
           </p>
         </div>
 
-        <Panel level={2} title="Register" right={<StatusChip status={rows?.length ? 'green' : 'neutral'} label={`${rows?.length ?? 0} investors`} />}>
+        <Panel
+          level={2}
+          title="Register"
+          /**
+           * The LP base, stated. Each share was validated 0..100 on its own and
+           * nothing added the column up, so a workspace could hand out 173% of a
+           * pool with every row reading plausibly (investor-share.ts measured the
+           * demo). Over-allocation is refused at the write now; UNDER-allocation is
+           * a real state during a raise and is shown rather than refused, because a
+           * fifth of every pooled figure belonging to nobody is a fact the firm
+           * should read here instead of hearing from an LP.
+           */
+          right={
+            rows?.length
+              ? (() => {
+                  const a = allocation(rows.map((r) => r.sharePct));
+                  return (
+                    <StatusChip
+                      status={a.overAllocated ? 'red' : a.unallocatedPct > 0 ? 'amber' : 'green'}
+                      label={
+                        a.overAllocated
+                          ? `${rows.length} investors · ${a.allocatedPct}% of the LP base — over-allocated`
+                          : a.unallocatedPct > 0
+                            ? `${rows.length} investors · ${a.unallocatedPct}% unallocated`
+                            : `${rows.length} investors · LP base fully allocated`
+                      }
+                    />
+                  );
+                })()
+              : <StatusChip status="neutral" label="0 investors" />
+          }
+        >
           {isLoading ? (
             <SkeletonRows rows={3} />
           ) : !rows?.length ? (
