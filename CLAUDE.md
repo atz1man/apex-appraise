@@ -807,7 +807,26 @@ the point, so read the failure rather than adding an exemption.
   20% unallocated amber after a legitimate reduction, "LP base fully allocated" green after the
   seed fix, and the refusal naming the arithmetic ("This would total 135%; 55% is unallocated").
   The reduction being ALLOWED is the half a guard like this usually breaks, and it is proven end
-  to end rather than only in the module. NOT reached, and said rather than implied: whether a
+  to end rather than only in the module.
+  WHAT CI CAUGHT, and it was the better half of the fix rather than a patched test. The guard
+  refused `investors.create` from `e2e/investor-register.spec.ts`, which fills "Share of the LP
+  base" with 25 against a demo base now summing to exactly 100. The guard was right and the
+  spec's premise was stale — but the FORM was wrong in a way the API test could not see: the
+  field was bounded `max={100}` and its Save disabled above 100, which is not the limit, because
+  the shares are shares of one base and what this investor may hold is what the OTHERS leave. A
+  form that accepts a figure the server must refuse is the opposite of `write-controls`' own rule
+  — say no BEFORE the press, with the reason. `shareRoom` bounds the field, the create defaults
+  to it rather than to 100 (matching the server), and the form states the room or says the base
+  is full and to reduce another share first. An EDIT adds the investor's own share back, since an
+  investor does not compete with themselves: without that, renaming an LP on a full base would
+  read as 0% room and grey a Save that changes nothing about the share. The spec makes its own
+  room from the SPONSOR's co-investment, which is what a firm would do and exercises the
+  reduction path at the same time, and restores it in `afterEach` — never at the end of the body,
+  for this repo's recorded reason that two workers share one seeded workspace and the run that
+  leaks is by definition the run that FAILED. Verified after the run: 27 + 55 + 18 = 100 again.
+  The two PDF specs still fail in this container for the environment (`reports.ts` launches its
+  own Chromium), which CI's own result on the previous head confirms — it named only
+  `investor-register`. NOT reached, and said rather than implied: whether a
   share is the RIGHT share. That they add to one base is arithmetic; that 55% is what Meridian
   actually subscribed for is the LPA's question and the firm's.
 - **A credential this product hands to an OUTSIDER does not land in the fault log**
