@@ -20,15 +20,22 @@ import type { PrismaClient, Payment } from '@prisma/client';
  * paidAt is set by the winner and never touched again. A later write moving it
  * forward would misdate a receipt on a document somebody reconciles against a
  * statement.
+ *
+ * A caller may supply that date. Three of the four paths here ARE the payment —
+ * a card clearing, a webhook — so "now" is the truth and they pass nothing. The
+ * fourth settles a deposit the plot's progress already took, which happened on
+ * the day the milestone recorded it and not on the day somebody read the page;
+ * that caller passes the milestone's own date. It is still the winner's date
+ * and still written once.
  */
 export async function settlePayment(
   prisma: PrismaClient,
   paymentId: string,
-  receipt: { actor: string; action: string },
+  receipt: { actor: string; action: string; paidAt?: Date },
 ): Promise<{ settled: boolean }> {
   const { count } = await prisma.payment.updateMany({
     where: { id: paymentId, status: { not: 'PAID' } },
-    data: { status: 'PAID', paidAt: new Date() },
+    data: { status: 'PAID', paidAt: receipt.paidAt ?? new Date() },
   });
   // somebody else settled it first — not an error, and not a second receipt
   if (count !== 1) return { settled: false };

@@ -717,9 +717,23 @@ async function ensurePayments(
     agreedValue: unit.agreedValue != null ? P(unit.agreedValue) : null,
     appraisedValue: P(unit.appraisedValue),
   });
-  /** when the plot actually reached a milestone, or null — never "now" */
-  const reachedAt = (index: number) =>
-    unit.milestones?.find((m) => m.index === index)?.date ?? (index <= 1 ? unit.reservedAt : null);
+  /**
+   * When the plot actually reached this PROGRESS value, or null — never "now".
+   *
+   * Progress N means milestones 0..N-1 are complete (`advanceMilestone` marks
+   * `index < progress` done and dates `index: unit.progress`, the one it is
+   * leaving), so the milestone that brought the plot to `progress` is index
+   * progress - 1. This read `index === progress`, which is the milestone the
+   * plot is now working TOWARDS and carries no date. Measured on a plot at
+   * EXCHANGED_AT = 5 holding £41,200: index 4 dated, index 5 `done: false,
+   * date: NULL` — so the exchange deposit was written PAID with paidAt null,
+   * a receipt with no date on the schedule a buyer checks their own payments
+   * against. The `progress <= 1` fallback papers over the same conflation:
+   * index 0 is never dated, because progress starts at 1 and so that milestone
+   * is never left.
+   */
+  const reachedAt = (progress: number) =>
+    unit.milestones?.find((m) => m.index === progress - 1)?.date ?? (progress <= 1 ? unit.reservedAt : null);
 
   const existing: Array<{ id: string; kind: string; amount: bigint; status: string; paidAt: Date | null }> =
     await prisma.payment.findMany({ where: { unitId: unit.id, orgId } });
@@ -727,39 +741,52 @@ async function ensurePayments(
   for (const row of schedule) {
     const due = unit.progress >= row.dueAtProgress;
     const found = existing.find((p) => p.kind === row.kind);
+    let id = found?.id;
     if (!found) {
-      await prisma.payment.create({
-        data: {
-          orgId,
-          unitId: unit.id,
-          kind: row.kind,
-          amount: toPence(row.amount),
-          status: due ? 'PAID' : 'PENDING',
-          paidAt: due ? reachedAt(row.dueAtProgress) : null,
-        },
+      const created = await prisma.payment.create({
+        data: { orgId, unitId: unit.id, kind: row.kind, amount: toPence(row.amount), status: 'PENDING', paidAt: null },
       });
-      continue;
+      id = created.id;
+    } else {
+      // a settled payment is a receipt: the amount and the date are what happened,
+      // and nothing derived from the plot's current state may rewrite them
+      if (found.status === 'PAID') continue;
+      if (P(found.amount) !== row.amount) {
+        await prisma.payment.update({ where: { id: found.id }, data: { amount: toPence(row.amount) } });
+      }
     }
-    // a settled payment is a receipt: the amount and the date are what happened,
-    // and nothing derived from the plot's current state may rewrite them
-    if (found.status === 'PAID') continue;
+    if (!due) continue;
     /**
      * The plot has passed the milestone this row falls due at — a plot cannot
      * exchange without its deposit — so the row is settled, dated from the
      * milestone that recorded it. Without this the firm's figure said £41,200
      * held while the buyer's own schedule still showed the exchange deposit
      * outstanding: the same disagreement, in the other direction.
+     *
+     * Through settlePayment, which is the fourth path to settle a row and was
+     * the only one not going through it. Its docstring calls the compare-and-set
+     * "the whole mechanism" because confirmPayment and the webhook are MEANT to
+     * overlap; this was a plain update by id after a separate read, so the
+     * mechanism had a hole in it, and the activity event those three write for
+     * this exact transition was not written at all. A buyer's page load settled
+     * the firm's payment rows in silence.
      */
-    if (due) {
-      await prisma.payment.update({
-        where: { id: found.id },
-        data: { amount: toPence(row.amount), status: 'PAID', paidAt: reachedAt(row.dueAtProgress) },
-      });
-      continue;
-    }
-    if (P(found.amount) !== row.amount) {
-      await prisma.payment.update({ where: { id: found.id }, data: { amount: toPence(row.amount) } });
-    }
+    const when = reachedAt(row.dueAtProgress);
+    /**
+     * And an undatable event is not a receipt. Where no milestone recorded it
+     * and the plot carries no reservation date, the row stays outstanding
+     * rather than becoming a receipt nobody can place — unknown is not a date,
+     * the same rule the evidence panel follows about distance. The comment this
+     * replaces already said the row "carries no date rather than a plausible
+     * one" and then marked it PAID beside that, which is how a receipt with no
+     * date was written in the first place.
+     */
+    if (!when) continue;
+    await settlePayment(prisma as PrismaClient, id as string, {
+      actor: 'Milestone record',
+      action: 'deposit recorded from the milestone record',
+      paidAt: when,
+    });
   }
   return prisma.payment.findMany({ where: { unitId: unit.id, orgId }, orderBy: { createdAt: 'asc' } });
 }
