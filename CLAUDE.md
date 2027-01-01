@@ -32,7 +32,7 @@ memory, or commits between the two.
 - `pnpm install && pnpm db:push && pnpm seed && pnpm dev` — full local start.
 - `pnpm --filter @apex/appraisal-engine test` — engine tests (319; golden Bournemouth fixture
   locked to the penny — GDV £4,278,000, residual £406,711.36, PoC 25%).
-- `cd apps/api && npx vitest run` — API tests (1585). See the container gotcha below before
+- `cd apps/api && npx vitest run` — API tests (1592). See the container gotcha below before
   trusting a green run.
 - `cd apps/web && npx vitest run` — web unit tests (466): the pure decision modules in
   `src/lib` (words, report-dates, valuation-confidence, situation, oneEngine, exportXlsx,
@@ -363,6 +363,60 @@ the point, so read the failure rather than adding an exemption.
   The demo seed marks its two historic drawdowns funded a few days after each fell due; without
   that the demo's paid calls would read as months overdue and drop out of the LP's statement
   altogether. Five mutants recorded, including both halves of the date rule.
+- **A receipt says when, and somebody is told** (`deposit-receipts.test.ts`). `deposits.test.ts`
+  beside it settled that the firm's "Deposit held" and the buyer's receipts are the same money
+  under one rule; they agreed in VALUE. Measured through the real procedures on a plot advanced
+  to `EXCHANGED_AT` = 5, the firm holding £41,200: `Exchange deposit (10%) · PAID · £39,200 ·
+  paidAt NULL` — a receipt with no date, on the schedule a buyer checks their own payments
+  against and a developer reconciles against a bank statement. `ensurePayments` read
+  `milestones.find(m => m.index === progress)`, and a PROGRESS VALUE IS NOT A MILESTONE INDEX:
+  progress N means milestones 0..N-1 are complete, because `advanceMilestone` marks
+  `index < progress` done and dates `index: unit.progress`, the one it is LEAVING. So at
+  progress 5 index 4 carries the date and index 5 is `done: false, date: NULL` — the milestone
+  the plot is working TOWARDS. The `index <= 1` fallback to `reservedAt` was the same
+  conflation one row down, papered over: index 0 is never dated either, because progress
+  starts at 1 and so that milestone is never left. The fix reads `progress - 1` and the
+  fallback stays, now as what it always claimed to be rather than as a patch.
+  The second half is sharper and is the one no sweep could see. This was the FOURTH path to
+  settle a payment and the only one not going through `settlePayment`, whose docstring calls
+  its compare-and-set "the whole mechanism" because `confirmPayment` and the webhook are MEANT
+  to overlap — so three paths share one atomic settle-once-and-write-the-receipt, and the
+  fourth was a plain `update` by id after a separate read, a read-modify-write with a gap
+  (`photo-store.ts`'s `patch` is the same shape, fixed). The activity event those three write
+  for this exact transition was not written AT ALL: the money moved in silence. And it moved on
+  a buyer's page load, because `ensurePayments`' one caller is `buyer.myUnit`, a QUERY — which
+  is precisely the hole `no-query-writes` records about itself ("it reads the resolver's own
+  source, not helpers it calls"). That exemption is written for a cache fill, "a read
+  remembering its answer"; materialising the schedule rows is that, and settling a payment is
+  not. All four now go through `settlePayment`, which takes the record's own date as an
+  argument — three of them ARE the payment, so "now" is the truth and they pass nothing.
+  AND AN UNDATABLE EVENT IS NOT A RECEIPT, which is the judgement with a boundary: where no
+  milestone recorded it and the plot carries no reservation date, the row stays OUTSTANDING
+  rather than becoming a receipt with a blank where its date goes — unknown is not a date, the
+  rule `comp-proximity` follows about distance. The comment this replaces already said the row
+  "carries no date rather than a plausible one" and then marked it `PAID` beside that sentence,
+  which is how the blank receipt was written in the first place. NOT changed, and said rather
+  than implied: the settlement still happens on a READ. `advanceMilestone`'s own comment says
+  advancing IS the event that takes a deposit and that is the better place for it, but moving
+  it would leave every plot that exchanged before the move showing its deposit outstanding for
+  ever, since that event has already passed — so this path becomes the belt-and-braces the
+  other three already are rather than a second mechanism. NOT established, and not reported as
+  a finding: three concurrent portal loads were measured and produced exactly two rows, so the
+  duplicate-create race the `create` path invites is not demonstrated here. FOUR MUTANTS, four
+  killed. The one worth keeping is the date: while the milestone and "now" are both today, a
+  receipt stamped `new Date()` looks correct, so `paidAt: new Date()` survived until a case
+  backdated the milestone to September — the same instrument lesson as the float rounding, that
+  a test whose fixture cannot tell two answers apart is not testing which one is given.
+  The DEMO is what makes the "undatable is not a receipt" boundary load-bearing rather than
+  theoretical, so `seed-depth.test.ts` gained a rule: every seeded plot past `EXCHANGED_AT`
+  carries a date on the milestone that took the deposit (index 4), or the demo would show a
+  deposit outstanding beside a firm holding the money, on the one workspace anyone can try,
+  and `e2e/deposits.spec.ts` sums only the rows marked PAID. The seed already does it right —
+  `date: idx < prog && reserved`, which says progress N means indices 0..N-1 from a different
+  file than `advanceMilestone` and so corroborates the index fix independently. Measured: 26
+  units, none that cannot date a deposit. The rule reads index 4 rather than restating the
+  arithmetic, asserts it found an exchanged plot at all, and is killed by stripping the seed's
+  milestone dates, which names the plot.
 - **The field app takes photographs** (`e2e/field-photos.spec.ts`). Its shutter did `photos + 1`: the viewfinder was a static
   gradient (`placeholderGradients.street`) with framing marks drawn over it and a chip reading
   "CAPTURING · KITCHEN", the thumbnails were three more gradients drawn `Math.min(photos, 3)`
@@ -1812,6 +1866,23 @@ TEMPLATE — the model path has to be driven with a stubbed `fetch`.
   that never appears. A `Timeout 20000ms exceeded` now means that action really hung; a
   `Test timeout of Ns exceeded` means the budget went elsewhere. Do not remove them without
   putting something else in the way of that ambiguity.
+- `resetDatabase()` DELETES the shared SQLite file, and vitest runs test FILES concurrently —
+  so a reset in one file's `beforeAll` wipes rows another file is mid-assertion about. Add one
+  only to a file that genuinely needs a bare database (a seed sweep); a file that makes its own
+  tenant with `makeTenant` and scopes every read to it needs none, and pays for one with an
+  unrelated suite. Measured while adding `deposit-receipts.test.ts`: with its reset in place
+  `upload-erasure.test.ts` failed TWICE IN A ROW on `expected [] to have a length of 1`, in a
+  test whose subject that file never touches — and passed alone, on the branch AND on main,
+  which is what makes it read as a flake rather than as contamination. The reset was the cause
+  and the widened window was the trigger: the first full run on the branch was green, and a
+  test-only addition to `seed-depth.test.ts` shifted the timing enough to make it deterministic.
+  Two things follow. A full-suite failure that passes in isolation is CONTAMINATION until shown
+  otherwise, never a flake — "passes alone" is the symptom, not the exoneration. And the reason
+  it could land at all is that the assertion is UNSCOPED: `uploadErasure.findMany({ where:
+  { attempts: 0 } })` reads every tenant's rows and expects exactly one, so any concurrent
+  writer of an erasure row breaks it too. That is latent and was not fixed here — it is that
+  file's to scope, and the note is here so the next reader does not spend the afternoon I did
+  deciding whether their own change broke it.
 - A spec that mutates ORG-WIDE state (`org.savePolicy`, and anything else on `OrgPolicy`)
   must undo it in an `afterEach`, not at the end of the test body. Two workers share one
   seeded workspace, so the leak is visible to every spec that follows — and the run that
