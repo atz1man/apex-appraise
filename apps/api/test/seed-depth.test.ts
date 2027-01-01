@@ -203,6 +203,37 @@ describe('demo seed depth', () => {
     }
   });
 
+  /**
+   * A seeded plot past exchange can date its deposit.
+   *
+   * `deposit-receipts.test.ts` settles that an undatable event is not a
+   * receipt: a due row with no milestone date and no reservation date stays
+   * OUTSTANDING rather than carrying a blank where its date goes. That makes a
+   * seeded plot's dates load-bearing for the DEMO — a plot at EXCHANGED_AT with
+   * no dated milestone would show its deposit outstanding beside a firm holding
+   * the money, on the one workspace anyone can try, and `e2e/deposits.spec.ts`
+   * sums only the rows marked PAID.
+   *
+   * Progress N means milestones 0..N-1 are complete, so the one that brought
+   * the plot to EXCHANGED_AT = 5 is index 4. The seed's own
+   * `date: idx < prog && reserved` says the same thing from a different file,
+   * which is why this reads index 4 rather than restating the rule: measured,
+   * 26 units and none that cannot date a deposit.
+   */
+  it('dates every exchanged plot, so its deposit can be receipted', async () => {
+    const units = await prisma.unit.findMany({
+      where: { orgId },
+      select: { name: true, progress: true, reservedAt: true, milestones: { select: { index: true, date: true } } },
+    });
+    const exchanged = units.filter((u) => u.progress >= 5);
+    // anti-vacuity: a demo with no exchanged plot proves nothing here
+    expect(exchanged.length).toBeGreaterThan(0);
+    for (const u of exchanged) {
+      const took = u.milestones.find((m) => m.index === 4);
+      expect(took?.date, `${u.name} is past exchange with no date on the milestone that took the deposit`).toBeTruthy();
+    }
+  });
+
   /** A sweep over an empty list passes in silence. This says it seeded what it thinks it did. */
   it('finds the deals it is meant to be checking', async () => {
     const deals = await dealsWithCounts();

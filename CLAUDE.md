@@ -32,7 +32,7 @@ memory, or commits between the two.
 - `pnpm install && pnpm db:push && pnpm seed && pnpm dev` — full local start.
 - `pnpm --filter @apex/appraisal-engine test` — engine tests (319; golden Bournemouth fixture
   locked to the penny — GDV £4,278,000, residual £406,711.36, PoC 25%).
-- `cd apps/api && npx vitest run` — API tests (1591). See the container gotcha below before
+- `cd apps/api && npx vitest run` — API tests (1592). See the container gotcha below before
   trusting a green run.
 - `cd apps/web && npx vitest run` — web unit tests (466): the pure decision modules in
   `src/lib` (words, report-dates, valuation-confidence, situation, oneEngine, exportXlsx,
@@ -407,6 +407,16 @@ the point, so read the failure rather than adding an exemption.
   receipt stamped `new Date()` looks correct, so `paidAt: new Date()` survived until a case
   backdated the milestone to September — the same instrument lesson as the float rounding, that
   a test whose fixture cannot tell two answers apart is not testing which one is given.
+  The DEMO is what makes the "undatable is not a receipt" boundary load-bearing rather than
+  theoretical, so `seed-depth.test.ts` gained a rule: every seeded plot past `EXCHANGED_AT`
+  carries a date on the milestone that took the deposit (index 4), or the demo would show a
+  deposit outstanding beside a firm holding the money, on the one workspace anyone can try,
+  and `e2e/deposits.spec.ts` sums only the rows marked PAID. The seed already does it right —
+  `date: idx < prog && reserved`, which says progress N means indices 0..N-1 from a different
+  file than `advanceMilestone` and so corroborates the index fix independently. Measured: 26
+  units, none that cannot date a deposit. The rule reads index 4 rather than restating the
+  arithmetic, asserts it found an exchanged plot at all, and is killed by stripping the seed's
+  milestone dates, which names the plot.
 - **The field app takes photographs** (`e2e/field-photos.spec.ts`). Its shutter did `photos + 1`: the viewfinder was a static
   gradient (`placeholderGradients.street`) with framing marks drawn over it and a chip reading
   "CAPTURING · KITCHEN", the thumbnails were three more gradients drawn `Math.min(photos, 3)`
@@ -1856,6 +1866,23 @@ TEMPLATE — the model path has to be driven with a stubbed `fetch`.
   that never appears. A `Timeout 20000ms exceeded` now means that action really hung; a
   `Test timeout of Ns exceeded` means the budget went elsewhere. Do not remove them without
   putting something else in the way of that ambiguity.
+- `resetDatabase()` DELETES the shared SQLite file, and vitest runs test FILES concurrently —
+  so a reset in one file's `beforeAll` wipes rows another file is mid-assertion about. Add one
+  only to a file that genuinely needs a bare database (a seed sweep); a file that makes its own
+  tenant with `makeTenant` and scopes every read to it needs none, and pays for one with an
+  unrelated suite. Measured while adding `deposit-receipts.test.ts`: with its reset in place
+  `upload-erasure.test.ts` failed TWICE IN A ROW on `expected [] to have a length of 1`, in a
+  test whose subject that file never touches — and passed alone, on the branch AND on main,
+  which is what makes it read as a flake rather than as contamination. The reset was the cause
+  and the widened window was the trigger: the first full run on the branch was green, and a
+  test-only addition to `seed-depth.test.ts` shifted the timing enough to make it deterministic.
+  Two things follow. A full-suite failure that passes in isolation is CONTAMINATION until shown
+  otherwise, never a flake — "passes alone" is the symptom, not the exoneration. And the reason
+  it could land at all is that the assertion is UNSCOPED: `uploadErasure.findMany({ where:
+  { attempts: 0 } })` reads every tenant's rows and expects exactly one, so any concurrent
+  writer of an erasure row breaks it too. That is latent and was not fixed here — it is that
+  file's to scope, and the note is here so the next reader does not spend the afternoon I did
+  deciding whether their own change broke it.
 - A spec that mutates ORG-WIDE state (`org.savePolicy`, and anything else on `OrgPolicy`)
   must undo it in an `afterEach`, not at the end of the test body. Two workers share one
   seeded workspace, so the leak is visible to every spec that follows — and the run that

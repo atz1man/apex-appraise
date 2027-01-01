@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { callerFor, makeTenant, prisma, resetDatabase, type Tenant } from './harness.js';
+import { callerFor, makeTenant, prisma, type Tenant } from './harness.js';
 
 /**
  * How a deposit becomes a receipt.
@@ -86,8 +86,18 @@ const advanceToExchange = async () => {
   await prisma.activityEvent.deleteMany({ where: { dealId: T.dealId, actor: 'Milestone record' } });
 };
 
+/**
+ * NO `resetDatabase()` here, deliberately. It deletes the shared SQLite file,
+ * and vitest runs these files concurrently — so a reset in one file's beforeAll
+ * wipes rows another file is mid-assertion about. Measured: adding it made
+ * `upload-erasure.test.ts` fail twice in a row on
+ * `uploadErasure.findMany({ where: { attempts: 0 } })`, which is unscoped and
+ * so reads every tenant's rows, with `expected [] to have a length of 1` — a
+ * test whose own subject this file never touches. Every read below is scoped
+ * to this tenant's deal or this plot's id, so the reset bought nothing and cost
+ * an unrelated suite.
+ */
 beforeAll(async () => {
-  resetDatabase();
   T = await makeTenant('Receipts');
   const created = (await caller().sales.upsertUnit(
     plot({ progress: 1, reservedAt: new Date('2026-03-04T10:00:00.000Z') }) as never,
