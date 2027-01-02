@@ -246,6 +246,14 @@ model Inspection {
   rooms      String // JSON {name, condition, photos[], notes}[]
   reconciledValue BigInt?
   approachWeights String // JSON {salesComparison, cost, income}
+  /// JSON {salesComparison, cost, income} in PENCE — the three figures the
+  /// reconciliation is computed FROM, where approachWeights is how they are
+  /// combined. NULL means no valuer has entered any, which is why it is
+  /// nullable rather than defaulted: the workbench may then open on what the
+  /// evidence derives, and once a figure is stored the derivation never
+  /// replaces it. A surface that cannot edit these (the field app has no
+  /// per-approach values at all) omits the key and leaves the column alone.
+  approachValues String?
   status     String @default("draft")
   /// The stamp an in-place save has to hand back — see inspections.save. The
   /// field app and the workbench edit the same row by design, and the offline

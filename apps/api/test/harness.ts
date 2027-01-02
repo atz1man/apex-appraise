@@ -20,11 +20,21 @@ import type { Principal } from '../src/context.js';
 const DB_FILE = new URL('../test.db', import.meta.url).pathname;
 const DB_URL = `file:${DB_FILE}`;
 
-export function resetDatabase() {
-  for (const suffix of ['', '-journal']) {
-    const f = `${DB_FILE}${suffix}`;
-    if (existsSync(f)) rmSync(f);
-  }
+/**
+ * Bring the throwaway database up to the current schema, WITHOUT emptying it.
+ *
+ * Two different needs were one function. Every test file needs the schema its
+ * code expects; only a few need a bare database. `resetDatabase` gave both, so
+ * a file that merely wanted the first had to delete the file — and vitest runs
+ * files concurrently, so that reset wipes rows another file is mid-assertion
+ * about (the gotcha CLAUDE.md records, measured against `upload-erasure`).
+ * Worse, a file calling NEITHER depends on some other file having reset, which
+ * is how a new column makes a test fail alone and pass in the suite.
+ *
+ * Adding a column is not data loss, so this is safe to call from any file's
+ * `beforeAll`, and it is idempotent.
+ */
+export function ensureSchema() {
   /**
    * schema.prisma hardcodes `url = "file:./dev.db"`, so `prisma db push` ignores
    * DATABASE_URL and would reshape the DEV database instead of the throwaway one.
@@ -42,6 +52,15 @@ export function resetDatabase() {
     env: { ...process.env, DATABASE_URL: DB_URL },
     stdio: 'pipe',
   });
+}
+
+/** Empty it AND bring it up to schema. Only for a file that needs a bare database. */
+export function resetDatabase() {
+  for (const suffix of ['', '-journal']) {
+    const f = `${DB_FILE}${suffix}`;
+    if (existsSync(f)) rmSync(f);
+  }
+  ensureSchema();
 }
 
 export const prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
