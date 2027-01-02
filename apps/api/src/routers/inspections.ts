@@ -51,6 +51,23 @@ const zWeights = z.object({
   income: z.number().min(0).max(100),
 });
 
+/**
+ * The three figures the reconciliation is computed FROM, in pounds.
+ *
+ * `zWeights` beside it is how they are combined, and only the weights were ever
+ * stored. Measured in the browser: a valuer who overrode the derived comparable
+ * figure with 3,999,000 and saved got "Saved", and on reopening the screen held
+ * 4,316,912 — the derivation again — at the weight their save HAD kept, so the
+ * panel reconciled to £3,956,352 beside a record saying £3,723,217, with nothing
+ * to say which was the opinion. The conclusion was kept and the inputs that
+ * produced it were dropped.
+ */
+const zApproachValues = z.object({
+  salesComparison: z.number().min(0),
+  cost: z.number().min(0),
+  income: z.number().min(0),
+});
+
 const inspectionOut = (i: any) => ({
   id: i.id,
   dealId: i.dealId,
@@ -59,6 +76,22 @@ const inspectionOut = (i: any) => ({
   rooms: roomsIn(J<unknown[]>(i.rooms, [])),
   reconciledValue: i.reconciledValue != null ? P(i.reconciledValue) : null,
   approachWeights: J<z.infer<typeof zWeights>>(i.approachWeights, { salesComparison: 60, cost: 20, income: 20 }),
+  /**
+   * NULL where no valuer has entered any, which the workbench needs to tell
+   * apart from three zeros: nothing stored means it may open on what the
+   * evidence derives, and a stored zero is a valuer's decision that the
+   * approach was not applied. Pence in the column, pounds out, as
+   * `reconciledValue` above.
+   */
+  approachValues: ((): z.infer<typeof zApproachValues> | null => {
+    const raw = J<Record<string, number> | null>(i.approachValues ?? 'null', null);
+    if (!raw) return null;
+    return {
+      salesComparison: P(BigInt(Math.round(raw.salesComparison ?? 0))),
+      cost: P(BigInt(Math.round(raw.cost ?? 0))),
+      income: P(BigInt(Math.round(raw.income ?? 0))),
+    };
+  })(),
   status: i.status,
   /** the stamp a save has to hand back — see save.expectedUpdatedAt */
   updatedAt: i.updatedAt,
@@ -105,6 +138,17 @@ export const inspectionsRouter = router({
         rooms: z.array(zRoom),
         reconciledValue: z.number().min(0).nullable(),
         approachWeights: zWeights,
+        /**
+         * OPTIONAL, and absent means UNCHANGED rather than cleared.
+         *
+         * The comment below says this write carries every field, and for every
+         * field a caller can edit that is what the stamp makes safe. These are
+         * the exception: the FIELD APP has no per-approach values at all, so
+         * omitting them is "not my field", never "clear them" — and treating
+         * absence as a clear would recreate the very defect this column was
+         * added for, from the other surface.
+         */
+        approachValues: zApproachValues.optional(),
         status: z.enum(['draft', 'submitted']).default('submitted'),
         /**
          * The stamp of the inspection the caller loaded.
@@ -163,6 +207,15 @@ export const inspectionsRouter = router({
         rooms: JSON.stringify(input.rooms),
         reconciledValue: input.reconciledValue != null ? toPence(input.reconciledValue) : null,
         approachWeights: JSON.stringify(input.approachWeights),
+        ...(input.approachValues
+          ? {
+              approachValues: JSON.stringify({
+                salesComparison: Number(toPence(input.approachValues.salesComparison)),
+                cost: Number(toPence(input.approachValues.cost)),
+                income: Number(toPence(input.approachValues.income)),
+              }),
+            }
+          : {}),
         status: input.status,
         surveyorId: ctx.principal.userId,
         inspectedAt: new Date(),

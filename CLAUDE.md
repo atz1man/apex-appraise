@@ -32,11 +32,11 @@ memory, or commits between the two.
 - `pnpm install && pnpm db:push && pnpm seed && pnpm dev` — full local start.
 - `pnpm --filter @apex/appraisal-engine test` — engine tests (319; golden Bournemouth fixture
   locked to the penny — GDV £4,278,000, residual £406,711.36, PoC 25%).
-- `cd apps/api && npx vitest run` — API tests (1585). See the container gotcha below before
+- `cd apps/api && npx vitest run` — API tests (1590). See the container gotcha below before
   trusting a green run.
-- `cd apps/web && npx vitest run` — web unit tests (466): the pure decision modules in
+- `cd apps/web && npx vitest run` — web unit tests (471): the pure decision modules in
   `src/lib` (words, report-dates, valuation-confidence, situation, oneEngine, exportXlsx,
-  firm-day, read-only, drawn-basis, reconciliation, field-valuation, photo-queue, photo-drain, sso-recovery, sso-enforce, comp-proximity, approval-check, pack-pagination, pack-relayout, load-failure, valuer, client-contact, landing-claims, upload-failure, auto-defaults, working-deal, starting-income, review-source-versions, region, uk-regions, focus-trap, outline, section-name) plus the `no-raw-hex`, `asset-classes`, `hooks-order`, `route-reachable`,
+  firm-day, read-only, drawn-basis, reconciliation, field-valuation, approach-values, photo-queue, photo-drain, sso-recovery, sso-enforce, comp-proximity, approval-check, pack-pagination, pack-relayout, load-failure, valuer, client-contact, landing-claims, upload-failure, auto-defaults, working-deal, starting-income, review-source-versions, region, uk-regions, focus-trap, outline, section-name) plus the `no-raw-hex`, `asset-classes`, `hooks-order`, `route-reachable`,
   `accessible-names`, `icon-tables`, `page-title`, `dialogs`, `destructive`, `unsaved`, `announcements`, `symbol-buttons`, `headings`, `screen-heading` and `write-controls` sweeps. The suite runs under `TZ=America/New_York` on purpose (`vite.config.ts` says
   why): in UTC or London a test asserting "30 June" passes whether or not the code pins a
   zone, so the guard would be decoration.
@@ -463,6 +463,52 @@ the point, so read the failure rather than adding an exemption.
   proven there. STILL OPEN: the drain writes an uploaded id into local `rooms` state, so a
   photograph that lands after the inspection was last saved reaches the server on the NEXT save —
   there is no background re-save of an inspection nobody is looking at.
+- **A reconciliation's inputs are kept, not just its conclusion**
+  (`web/src/lib/approach-values.ts` + `.test.ts` + `inspection-approach-values.test.ts`). The
+  workbench reconciles three approach VALUES under three approach WEIGHTS into the Market Value
+  opinion, and only the weights were ever stored. Measured in the browser on 2 January, on a demo
+  deal: a valuer overrode the derived comparable figure with **3,999,000**, pressed Save and the
+  button read **"Saved"** — and on reopening the screen held **4,316,912**, the derivation again,
+  at the weight their save HAD kept, so the panel reconciled to **£3,956,352** beside a record of
+  **£3,723,217**, with nothing on the screen to say which was the opinion. The conclusion survived
+  and the figures that produced it did not, on the value `FieldApp` reads back as the surveyor's
+  opinion of Market Value, and under a button asserting the work was saved. `unsaved`'s own
+  reasoning names the hazard from the other side — "a figure nobody chose to enter can end up
+  under a signature" — and here it was not a draft being restored but saved work being dropped.
+  The string `approachValues` appeared EXACTLY ONCE in the whole repository before this: in the
+  JSON `InspectionConflict` hands a valuer to re-enter by hand. So the product's own recovery path
+  treated those figures as work worth preserving and the save path did not carry them — that
+  asymmetry is what makes it an omission rather than a decision, the same argument `destructive`
+  makes about its four unguarded controls. The compiler could not see it because that prop is
+  typed `draft: unknown`, which is legitimate (it is serialised, not read).
+  THE JUDGEMENT WITH BOUNDARIES, and why it is a module rather than a line in the effect: the
+  choice is per RECORD, not per approach. Falling back wherever a single figure is zero would
+  re-fill an approach the valuer deliberately left out, undoing that decision on every open — a
+  stored zero is "not applied", a professional judgement, exactly as `appliedWeights` treats an
+  approach with no evidence of its own, and three zeros is not the same fact as no valuer having
+  been there. A derived figure is a legitimate OPENING because it is what the evidence produces
+  (`field-valuation.ts` holds that rule for the field app's single value); it is never a
+  correction to a figure somebody entered. Measured after, on a fresh deal: the screen reads
+  `0 / 2,500,000 / 2,588,358` after a reload, the record holds the same three, and the screen's
+  MARKET VALUE and the stored `reconciledValue` agree at £2,544,179.
+  THE MIRROR DEFECT is why the field is OPTIONAL rather than required-and-nullable: the field app
+  edits the same row and has no per-approach values at all, so a save from it omits the key, which
+  must mean "not my field" and never "clear them" — required-and-nullable would have made a
+  surveyor's phone erase the desk's figures, which is this very defect arriving from the other
+  surface. A case drives a field-shaped save and asserts the figures survive AND that the phone's
+  own edits landed, or it would pass for the wrong reason. NOT affected, and CHECKED rather than
+  assumed: the Red Book reads the inspection for its DATES and photographs only, never
+  `reconciledValue`, so that certificate's figure comes from the engine and was never part of
+  this — its third figure on the same screen-load (£4,148,000) is the engine's, not a symptom.
+  FIVE MUTANTS, five killed, each by the case that names it: the derivation winning
+  unconditionally, a per-approach fallback (the boundary), absence clearing the column, pounds
+  stored where pence are required, and an all-zero record reading back as absent.
+  AND THE POSTGRES JOB WAS RUN LOCALLY for once rather than deferred, because a column plus a
+  migration is exactly what turns main red: `/usr/lib/postgresql/16` is in this container, so a
+  throwaway cluster ran CI's own three steps — `migrate deploy` from EMPTY (exit 0), `migrate
+  diff --from-url --to-schema-datamodel --exit-code` ("No difference detected", exit 0) and the
+  seed (exit 0) — with the same two seds CI uses, and the column lands `text`, nullable. Restore
+  `schema.prisma` from a copy afterwards: those seds rewrite the committed file.
 - **The field app offers no value the evidence has not produced**
   (`web/src/lib/field-valuation.ts` + `.test.ts` + `e2e/field-valuation.spec.ts`). An inspection's
   `reconciledValue` is the surveyor's opinion of Market Value: saved on the record, sent to the
@@ -1812,6 +1858,18 @@ TEMPLATE — the model path has to be driven with a stubbed `fetch`.
   that never appears. A `Timeout 20000ms exceeded` now means that action really hung; a
   `Test timeout of Ns exceeded` means the budget went elsewhere. Do not remove them without
   putting something else in the way of that ambiguity.
+- `resetDatabase()` DELETES the shared throwaway SQLite file AND pushes the schema; vitest runs
+  test FILES concurrently, so a reset in one file's `beforeAll` wipes rows another file is
+  mid-assertion about. Two needs were one function — every file needs the schema its code
+  expects, only a few need a bare database — so `ensureSchema()` beside it pushes WITHOUT
+  emptying, is idempotent, and is what a file needs when it only wants its own new column to
+  exist. A file calling NEITHER silently depends on some other file having reset, which is how a
+  new column makes a test fail ALONE and pass in the suite: measured exactly that way while
+  adding `inspection-approach-values.test.ts`, whose five cases died in `beforeAll` on
+  `prisma.inspection.create` until the schema was pushed. One more thing such a file has to do,
+  and the other reason every file here resets: `makeTenant` numbers its emails from a
+  per-PROCESS counter, so two runs of the same file collide on `owner-1@…` — give the label a
+  run-unique suffix.
 - A spec that mutates ORG-WIDE state (`org.savePolicy`, and anything else on `OrgPolicy`)
   must undo it in an `afterEach`, not at the end of the test body. Two workers share one
   seeded workspace, so the leak is visible to every spec that follows — and the run that

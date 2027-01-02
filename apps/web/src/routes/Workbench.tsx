@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { openingValues } from '../lib/approach-values';
 import { Link, useParams } from 'react-router-dom';
 import { trpc } from '../lib/trpc';
 import { useUnsavedWarning } from '../lib/unsaved';
@@ -90,14 +91,33 @@ export default function Workbench() {
       : { value: null, why: 'No rental income on the appraisal to capitalise.' };
   const derived: Record<ApproachKey, Derived> = { sales: salesDerived, cost: costDerived, income: incomeDerived };
 
-  // hydrate once from the field inspection + the derived approaches
+  /**
+   * Hydrate once: the valuer's own figures where the record holds any, the
+   * derived approaches only where it holds none.
+   *
+   * This used to set the derived figures unconditionally, and the line below it
+   * restored `inspection.approachWeights` — so a save kept how the approaches
+   * were combined and discarded what was being combined. Measured: an override
+   * of 3,999,000 saved as "Saved" and reopened at 4,316,912, the derivation
+   * again, reconciling to £3,956,352 against a record of £3,723,217.
+   *
+   * The choice is per RECORD, not per approach, and that is the boundary worth
+   * keeping: falling back wherever a single figure is zero would re-fill an
+   * approach the valuer deliberately left out, undoing that decision on every
+   * open. A stored zero is "not applied" — a professional judgement — exactly as
+   * `appliedWeights` treats an approach with no evidence of its own. A derived
+   * figure is a legitimate OPENING because it is what the evidence produces
+   * (`lib/field-valuation.ts` holds that rule); it is not a correction.
+   */
   useEffect(() => {
     if (hydrated || !deal || inspLoading || compsLoading || apprLoading) return;
-    setValues({
-      sales: derived.sales.value ?? 0,
-      cost: derived.cost.value ?? 0,
-      income: derived.income.value ?? 0,
-    });
+    setValues(
+      openingValues(inspection?.approachValues, {
+        sales: derived.sales.value,
+        cost: derived.cost.value,
+        income: derived.income.value,
+      }),
+    );
     if (inspection) setWeights(inspection.approachWeights);
     // The save stamp belongs to these editable values, not later query refreshes.
     setHeld(inspection?.updatedAt ?? null);
@@ -128,6 +148,7 @@ export default function Workbench() {
       rooms: inspection?.rooms ?? [],
       reconciledValue: Math.round(reconciled) || null,
       approachWeights: weights,
+      approachValues: { salesComparison: values.sales, cost: values.cost, income: values.income },
       status: inspection?.status === 'submitted' ? 'submitted' : 'draft',
       expectedUpdatedAt: held ?? undefined,
     });
